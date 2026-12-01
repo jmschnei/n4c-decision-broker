@@ -260,39 +260,62 @@ class Executor:
             res = self.local.run(endpoint[len(LOCAL):], query)  # deterministic: always cached
         else:
             res = self._remote(endpoint, query)
-        if endpoint.startswith(LOCAL) or res["ok"] or res["error"] == "HTTP 400":
-            # cache deterministic outcomes only (not 403/429/5xx/network errors)
+        if res["ok"] or res["error"] != "transient":
+            # cache final outcomes (results, parse errors, timeouts); never rate limits/outages
             self.cache[key] = res
             with self.path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"key": key, "res": res}) + "\n")
         return res
 
-    def _remote(self, endpoint: str, query: str) -> dict:
+    def _remote(self, endpoint: str, query: str, attempts: int = 4) -> dict:
+        """One query on a public endpoint. Query timeouts are a final outcome ("timeout", cached:
+        re-running a 60 s query on every resume made jobs hit their time limit). Rate limits,
+        5xx and network errors are retried with backoff; if they persist the result is
+        "transient" (not cached, excluded from exec metrics, fixed by re-running)."""
+        import httpx
         interval = 1.0 if "wikidata.org" in endpoint else self.min_interval  # WDQS usage policy
-        wait = interval - (time.time() - self.last)
-        if wait > 0:
-            time.sleep(wait)
-        try:
-            r = self.http.post(endpoint, data={"query": query})
-            self.last = time.time()
-            if r.status_code == 200:
-                return {"ok": True, "rows": normalize_results(r.json())}
-            if r.status_code == 403 and "robot policy" in r.text:
-                # every Wikidata request would fail: stop instead of silently scoring exec_n=0
-                raise RobotPolicyError(
-                    f"{endpoint} rejected the User-Agent (403, robot policy https://w.wiki/4wJS).\n"
-                    "Set contact info: --user-agent 'n4c-eval/0.1 (mailto:you@institution)' or "
-                    "N4C_EVAL_USER_AGENT, or score without --execute.")
-            return {"ok": False, "error": f"HTTP {r.status_code}"}
-        except RobotPolicyError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            self.last = time.time()
-            return {"ok": False, "error": type(exc).__name__}
+        for attempt in range(attempts):
+            wait = interval - (time.time() - self.last)
+            if wait > 0:
+                time.sleep(wait)
+            backoff = min(60.0, 5.0 * 2 ** attempt)
+            try:
+                r = self.http.post(endpoint, data={"query": query})
+                self.last = time.time()
+                if r.status_code == 200:
+                    try:
+                        return {"ok": True, "rows": normalize_results(r.json())}
+                    except ValueError:  # truncated/invalid JSON body
+                        return {"ok": False, "error": "bad response"}
+                if r.status_code == 403 and "robot policy" in r.text:
+                    # every Wikidata request would fail: stop instead of silently scoring exec_n=0
+                    raise RobotPolicyError(
+                        f"{endpoint} rejected the User-Agent (403, robot policy https://w.wiki/4wJS).\n"
+                        "Set contact info: --user-agent 'n4c-eval/0.1 (mailto:you@institution)' or "
+                        "N4C_EVAL_USER_AGENT, or score without --execute.")
+                if is_server_timeout(r.status_code, r.text):
+                    return {"ok": False, "error": "timeout"}
+                if r.status_code == 429 or r.status_code >= 500:
+                    ra = r.headers.get("Retry-After", "")
+                    time.sleep(min(120.0, float(ra)) if ra.isdigit() else backoff)
+                    continue
+                return {"ok": False, "error": f"HTTP {r.status_code}"}
+            except httpx.TimeoutException:
+                self.last = time.time()
+                return {"ok": False, "error": "timeout"}
+            except httpx.TransportError:
+                self.last = time.time()
+                time.sleep(backoff)
+        return {"ok": False, "error": "transient"}
 
     def close(self):
         if self.local:
             self.local.close()
+
+
+def is_server_timeout(status: int, body: str) -> bool:
+    """WDQS answers 500 + java TimeoutException; Virtuoso (GOLEM) uses SQL state S1T00."""
+    return status >= 500 and any(s in body for s in ("TimeoutException", "S1T00", "Query timeout"))
 
 
 def normalize_results(d: dict):
@@ -321,12 +344,16 @@ def exec_scores(ex: Executor, row: dict, gen: str) -> dict:
     if not ep:
         return {}
     g = ex.run(ep, row["sparql"])
+    if not g["ok"] and g["error"] == "transient":
+        return {"exec_unavailable": True}
     status = gold_status(g)
     if status != "ok":  # failed, or no rows: an empty prediction would "match" it
         return {"exec_gold_failed" if status == "failed" else "exec_gold_empty": True}
     if not gen.strip():
         return {"exec_ok": False, "exec_match": False, "exec_f1": 0.0}
     o = ex.run(ep, gen)
+    if not o["ok"] and o["error"] == "transient":  # endpoint unavailable: not the model's fault
+        return {"exec_unavailable": True}
     if not o["ok"]:
         return {"exec_ok": False, "exec_match": False, "exec_f1": 0.0}
     a, b = g["rows"], o["rows"]
@@ -385,7 +412,8 @@ def aggregate(items: list[dict], keys: tuple) -> dict:
             "iri_f1": mean([r["iri_f1"] for r in rows]),
             "feature_match": mean([r["feature_match"] for r in rows]),
             "exec_n": len(ex_rows),
-            "exec_excluded": sum(1 for r in rows if r.get("exec_gold_failed") or r.get("exec_gold_empty")),
+            "exec_excluded": sum(1 for r in rows if r.get("exec_gold_failed") or r.get("exec_gold_empty")
+                                 or r.get("exec_unavailable")),
             "exec_match": mean([r["exec_match"] for r in ex_rows]),
             "exec_f1": mean([r["exec_f1"] for r in ex_rows]),
             "errors": sum(1 for r in rows if r.get("error")),
@@ -488,8 +516,11 @@ def score_all(args, rows: dict, ex: Executor | None) -> int:
     for f in sorted(args.gen.glob("*.shard*.jsonl")):
         gens += [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l]
 
-    items, missing = [], 0
-    for g in gens:
+    items, missing, started = [], 0, time.time()
+    for n, g in enumerate(gens, 1):
+        if ex and (n % 100 == 0 or n == len(gens)):
+            print(f"  {n}/{len(gens)} scored  {time.time() - started:.0f}s  "
+                  f"(cached queries: {len(ex.cache)})", file=sys.stderr, flush=True)
         row = rows.get(g["id"])
         if row is None:
             missing += 1
@@ -507,6 +538,10 @@ def score_all(args, rows: dict, ex: Executor | None) -> int:
         if ex:
             item.update(exec_scores(ex, row, gen))
         items.append(item)
+    unavailable = sum(1 for i in items if i.get("exec_unavailable"))
+    if unavailable:
+        print(f"WARNING: {unavailable} predictions could not be executed (endpoint unavailable); "
+              "they are excluded. Re-run the same command later to fill them in.", file=sys.stderr)
     items.sort(key=lambda i: (i["model"], i["id"]))
     (args.out / "item_scores.jsonl").write_text(
         "\n".join(json.dumps(i, ensure_ascii=False) for i in items) + "\n", encoding="utf-8")

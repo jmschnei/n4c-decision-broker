@@ -151,3 +151,56 @@ def test_repair_spider_unescaped_hash():
     assert score.repair_sparql(iri, "spider4sparql") == iri           # full IRIs untouched
     assert score.repair_sparql(q, "golem") == q                       # Spider only
     assert score.syntax_valid(fixed, "spider4sparql") and not score.syntax_valid(q, "spider4sparql")
+
+
+def _mock_executor(cache_dir, monkeypatch, responses):
+    """Executor whose endpoint replays `responses` (callables or httpx.Response) in order."""
+    httpx = pytest.importorskip("httpx")
+    monkeypatch.setattr(score.time, "sleep", lambda s: None)
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        r = responses[min(len(calls), len(responses)) - 1]
+        return r(req) if callable(r) else r
+    cache_dir.mkdir(exist_ok=True)
+    ex = score.Executor(cache_dir / "cache.jsonl")
+    ex.http = httpx.Client(transport=httpx.MockTransport(handler))
+    return ex, calls
+
+
+def test_remote_retries_rate_limits_then_succeeds(tmp_path, monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    ok = {"head": {"vars": ["x"]}, "results": {"bindings": [{"x": {"value": "1"}}]}}
+    ex, calls = _mock_executor(tmp_path, monkeypatch, [
+        httpx.Response(429, headers={"Retry-After": "1"}), httpx.Response(503), httpx.Response(200, json=ok)])
+    assert ex.run("http://golem/sparql", "Q") == {"ok": True, "rows": {"rows": ['["1"]']}}
+    assert len(calls) == 3
+
+
+def test_remote_timeouts_are_cached_transient_errors_are_not(tmp_path, monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    ex, calls = _mock_executor(tmp_path / "a", monkeypatch, [
+        httpx.Response(500, text="java.util.concurrent.TimeoutException")])
+    assert ex.run("https://query.wikidata.org/sparql", "SLOW") == {"ok": False, "error": "timeout"}
+    assert ex.run("https://query.wikidata.org/sparql", "SLOW")["error"] == "timeout"
+    assert len(calls) == 1                                    # second time from the cache
+
+    def raise_timeout(req):
+        raise httpx.ReadTimeout("slow", request=req)
+    ex, _ = _mock_executor(tmp_path / "b", monkeypatch, [raise_timeout])
+    assert ex.run("http://golem/sparql", "SLOW")["error"] == "timeout"
+
+    ex, calls = _mock_executor(tmp_path / "c", monkeypatch, [httpx.Response(503)])
+    assert ex.run("http://golem/sparql", "Q")["error"] == "transient" and len(calls) == 4
+    assert not (tmp_path / "c" / "cache.jsonl").exists()      # retried next run
+
+
+def test_transient_failures_are_excluded_not_scored_wrong():
+    row = {"source": "golem", "group": "golem:g", "sparql": "GOLD"}
+    ok = {"ok": True, "rows": {"rows": ['["1"]']}}
+    down = {"ok": False, "error": "transient"}
+    assert score.exec_scores(_FakeExec({"GOLD": ok, "P": down}), row, "P") == {"exec_unavailable": True}
+    assert score.exec_scores(_FakeExec({"GOLD": down}), row, "P") == {"exec_unavailable": True}
+    timeout = {"ok": False, "error": "timeout"}
+    assert score.exec_scores(_FakeExec({"GOLD": ok, "P": timeout}), row, "P")["exec_match"] is False
