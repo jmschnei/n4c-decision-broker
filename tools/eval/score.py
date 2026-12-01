@@ -12,6 +12,8 @@ endpoints (internet); --spider-kg DIR does it for Spider4SPARQL on its materiali
 local Oxigraph store (needs `pyoxigraph`; offline, so it also works on compute nodes).
 Items whose gold query fails or returns no rows are excluded from exec metrics (counted as
 exec_excluded): an empty gold would make every empty prediction a "match".
+Results over N4C_EXEC_MAX_ROWS rows (100k) or N4C_EXEC_MAX_MB (64) are "too large" (a prediction
+then scores exec_match=False); N4C_KG_MEM_GB (4) caps the local Oxigraph worker's memory.
 
     python3 tools/eval/score.py --data datasets/normalized --gold-only [--execute] \
         --spider-kg datasets/raw/spider4sparql_kg --out results/scores
@@ -66,6 +68,12 @@ NS = {
 }
 SPIDER_NS = "http://valuenet/ontop/"  # default ':' namespace of the Spider4SPARQL materialized KGs
 LOCAL = "oxigraph:"                   # pseudo-endpoint prefix: oxigraph:<kg name>
+# Result-size caps. A generated query can be a cross join or ?s ?p ?o that returns millions of rows;
+# held in memory (and in the cache) that got the Slurm job OOM-killed. Larger results are a final
+# "too large" outcome: for a prediction that means exec_match=False (the largest gold is 40k rows).
+MAX_ROWS = int(os.environ.get("N4C_EXEC_MAX_ROWS", 100_000))
+MAX_BYTES = int(os.environ.get("N4C_EXEC_MAX_MB", 64)) * 2**20      # remote response body
+KG_MEM_BYTES = int(os.environ.get("N4C_KG_MEM_GB", 4)) * 2**30      # address space of the Oxigraph worker
 
 
 class RobotPolicyError(SystemExit):
@@ -165,6 +173,13 @@ def _load_kg(ox, kg_dir: str, kg: str):
 
 def _kg_worker(kg_dir: str, conn) -> None:
     """Child process: answers (kg, query) requests; the parent kills it on timeout."""
+    try:  # a runaway join should kill this worker ("worker crashed"), not the whole job's cgroup
+        import resource
+        # RLIMIT_DATA (heap + private writable mmaps on Linux >= 4.7) rather than RLIMIT_AS, which
+        # also counts reserved-but-unused address space and could make every query "crash".
+        resource.setrlimit(resource.RLIMIT_DATA, (KG_MEM_BYTES, KG_MEM_BYTES))
+    except (ImportError, ValueError, OSError):  # not supported (e.g. macOS): run unlimited
+        pass
     import pyoxigraph as ox
     stores: dict = {}
     while True:
@@ -184,12 +199,23 @@ def _kg_worker(kg_dir: str, conn) -> None:
                 continue
             if isinstance(res, ox.QuerySolutions):
                 vs = res.variables
-                rows = [[None if s[v] is None else s[v].value for v in vs] for s in res]
+                it = ([None if s[v] is None else s[v].value for v in vs] for s in res)
             else:  # CONSTRUCT / DESCRIBE
-                rows = [[t.subject.value, t.predicate.value, t.object.value] for t in res]
-            conn.send({"ok": True, "rows": {"rows": sorted(json.dumps(r, ensure_ascii=False) for r in rows)}})
+                it = ([t.subject.value, t.predicate.value, t.object.value] for t in res)
+            rows = []
+            for r in it:  # streamed: stop before a huge result is materialized
+                if len(rows) >= MAX_ROWS:
+                    break
+                rows.append(json.dumps(r, ensure_ascii=False))
+            else:
+                conn.send({"ok": True, "rows": {"rows": sorted(rows)}})
+                continue
+            del rows
+            conn.send({"ok": False, "error": "too large"})
         except SyntaxError:
             conn.send({"ok": False, "error": "HTTP 400"})  # same label as a remote parse error
+        except MemoryError:
+            conn.send({"ok": False, "error": "worker crashed"})
         except Exception as exc:  # noqa: BLE001
             conn.send({"ok": False, "error": type(exc).__name__})
 
@@ -243,28 +269,47 @@ class Executor:
         self.local = LocalKG(spider_kg) if spider_kg else None
         self.remote = remote  # False: only the local Spider KGs (no internet needed)
         self.path, self.min_interval, self.last = cache_path, min_interval, 0.0
-        self.cache: dict[str, dict] = {}
-        if cache_path.exists():
-            for line in cache_path.read_text(encoding="utf-8").splitlines():
-                try:
-                    d = json.loads(line)
-                    self.cache[d["key"]] = d["res"]
-                except (json.JSONDecodeError, KeyError):
-                    pass
+        # Only key -> byte offset in exec_cache.jsonl is kept in memory; results are read back on
+        # demand (holding every result set in RAM is what blew the job's memory limit).
+        self.cache: dict[str, int] = {}
+        cache_path.touch()
+        self.fh = cache_path.open("a+b")
+        self.fh.seek(0)
+        complete = True
+        while True:
+            off, line = self.fh.tell(), self.fh.readline()
+            if not line:
+                break
+            complete = line.endswith(b"\n")
+            m = re.match(rb'\{"key": "([0-9a-f]{64})", "res": ', line)
+            if m and line.endswith(b"}\n"):  # skip a line cut off by a killed run
+                self.cache[m.group(1).decode()] = off
+            del line
+        if not complete:  # killed mid-write: start the next entry on its own line
+            self.fh.write(b"\n")
+            self.fh.flush()
+
+    def _cached(self, key: str) -> dict:
+        self.fh.seek(self.cache[key])
+        res = json.loads(self.fh.readline())["res"]
+        if res.get("ok") and len(res["rows"].get("rows", ())) > MAX_ROWS:  # written before the cap
+            return {"ok": False, "error": "too large"}
+        return res
 
     def run(self, endpoint: str, query: str) -> dict:
         key = hashlib.sha256(f"{endpoint}\n{query}".encode()).hexdigest()
         if key in self.cache:
-            return self.cache[key]
+            return self._cached(key)
         if endpoint.startswith(LOCAL):
             res = self.local.run(endpoint[len(LOCAL):], query)  # deterministic: always cached
         else:
             res = self._remote(endpoint, query)
         if res["ok"] or res["error"] != "transient":
             # cache final outcomes (results, parse errors, timeouts); never rate limits/outages
-            self.cache[key] = res
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"key": key, "res": res}) + "\n")
+            self.fh.seek(0, os.SEEK_END)
+            self.cache[key] = self.fh.tell()
+            self.fh.write((json.dumps({"key": key, "res": res}) + "\n").encode())
+            self.fh.flush()
         return res
 
     def _remote(self, endpoint: str, query: str, attempts: int = 4) -> dict:
@@ -280,13 +325,23 @@ class Executor:
                 time.sleep(wait)
             backoff = min(60.0, 5.0 * 2 ** attempt)
             try:
-                r = self.http.post(endpoint, data={"query": query})
+                with self.http.stream("POST", endpoint, data={"query": query}) as r:
+                    if r.status_code == 200:
+                        body = self._read_capped(r)
+                    else:
+                        r.read()
                 self.last = time.time()
                 if r.status_code == 200:
+                    if body is None:
+                        return {"ok": False, "error": "too large"}
                     try:
-                        return {"ok": True, "rows": normalize_results(r.json())}
+                        rows = normalize_results(json.loads(body))
                     except ValueError:  # truncated/invalid JSON body
                         return {"ok": False, "error": "bad response"}
+                    del body
+                    if len(rows.get("rows", ())) > MAX_ROWS:
+                        return {"ok": False, "error": "too large"}
+                    return {"ok": True, "rows": rows}
                 if r.status_code == 403 and "robot policy" in r.text:
                     # every Wikidata request would fail: stop instead of silently scoring exec_n=0
                     raise RobotPolicyError(
@@ -308,7 +363,18 @@ class Executor:
                 time.sleep(backoff)
         return {"ok": False, "error": "transient"}
 
+    @staticmethod
+    def _read_capped(r) -> bytes | None:
+        """Response body, or None once it exceeds MAX_BYTES (stops downloading there)."""
+        buf = bytearray()
+        for chunk in r.iter_bytes():
+            buf += chunk
+            if len(buf) > MAX_BYTES:
+                return None
+        return bytes(buf)
+
     def close(self):
+        self.fh.close()
         if self.local:
             self.local.close()
 
@@ -355,7 +421,7 @@ def exec_scores(ex: Executor, row: dict, gen: str) -> dict:
     if not o["ok"] and o["error"] == "transient":  # endpoint unavailable: not the model's fault
         return {"exec_unavailable": True}
     if not o["ok"]:
-        return {"exec_ok": False, "exec_match": False, "exec_f1": 0.0}
+        return {"exec_ok": False, "exec_match": False, "exec_f1": 0.0, "exec_error": o["error"]}
     a, b = g["rows"], o["rows"]
     if "bool" in a or "bool" in b:
         same = a == b
