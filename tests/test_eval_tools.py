@@ -296,3 +296,13 @@ def test_vote_and_cascade_use_only_gold_free_signals():
     assert route.cascade_pick(item, ["a", "b", "c"]) == ("c", 7.0, 7.0)  # empty / error -> next
     assert route.cascade_pick(item, ["a", "b"])[0] == "b"                # last one answers anyway
     assert route.vote_pick(item, ["a", "b"])[0] == "a"                   # nothing useful: top model
+
+
+def test_agreement_table_groups_by_votes_for_the_winner():
+    route = pytest.importorskip("route")
+    t = [{"y": {"a": 1.0, "b": 1.0}, "lat": {"a": 1, "b": 1}, "hash": {"a": "h", "b": "h"}},
+         {"y": {"a": 0.0, "b": 1.0}, "lat": {"a": 1, "b": 1}, "hash": {"a": "x", "b": "y"}},
+         {"y": {"a": 0.0, "b": 0.0}, "lat": {"a": 1, "b": 1}, "hash": {"a": "empty", "b": None}}]
+    rows = {r["agree"]: r for r in route.agreement_table(t, ["a", "b"])["rows"]}
+    assert rows[2]["accuracy"] == 1.0 and rows[1]["accuracy"] == 0.0 and rows[0]["n"] == 1
+    assert rows[0]["coverage_at_least"] == 1.0

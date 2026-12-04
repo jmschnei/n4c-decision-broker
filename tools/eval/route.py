@@ -328,6 +328,7 @@ def run(items, models, lams, external=None):
         results.append({"router": name, "lam": lam, **evaluate(test, picks),
                         "vs_best_fixed": dict(zip(("diff", "lo95", "hi95"), bootstrap_diff(test, picks, base_picks)))})
 
+    agreement = None
     has_signals = any(h is not None for i in items for h in i["hash"].values())
     if has_signals:  # needs score.py's exec_hash (re-score older runs)
         ranked = sorted(sorted(models), key=lambda mo: -train_acc[mo])
@@ -337,12 +338,34 @@ def run(items, models, lams, external=None):
                 add("cascade:" + ">".join(chain), lam, [cascade_pick(i, chain) for i in test])
         for k in (3, 5, len(models)):
             add(f"vote:top{k}", None, [vote_pick(i, ranked[:k]) for i in test])
+        agreement = {f"top{k}": agreement_table(test, ranked[:k]) for k in (3, len(models))}
     orc = [oracle_choice(i, lat) for i in test]
     add("oracle", None, orc)
     return {"target": TARGET, "n_train": len(train), "n_test": len(test), "models": models,
             "best_fixed_on_calibration": best, "calibration_accuracy": {k: round(v, 4) for k, v in train_acc.items()},
             "expected_latency_s": {f"{s}|{m}": round(v, 3) for (s, m), v in sorted(lat.items())},
-            "results": results}, routers, lat
+            "results": results, "vote_agreement": agreement}, routers, lat
+
+
+def agreement_table(test, ranked):
+    """Accuracy of the vote by how many of the models returned the winning result: the agreement
+    is a gold-free confidence (e.g. all agree -> decided, some -> review, none -> escalated)."""
+    by = defaultdict(list)
+    for i in test:
+        votes = defaultdict(int)
+        for mo in ranked:
+            if useful(i["hash"][mo]):
+                votes[i["hash"][mo]] += 1
+        by[max(votes.values(), default=0)].append(i["y"][vote_pick(i, ranked)[0]])
+    n = len(test)
+    rows, covered = [], []
+    for agree in sorted(by, reverse=True):
+        covered += by[agree]
+        rows.append({"agree": agree, "n": len(by[agree]), "share": round(len(by[agree]) / n, 3),
+                     "accuracy": round(statistics.fmean(by[agree]), 3),
+                     "coverage_at_least": round(len(covered) / n, 3),
+                     "accuracy_at_least": round(statistics.fmean(covered), 3)})
+    return {"models": ranked, "rows": rows}
 
 
 def policy(routers, lat, items, models):
@@ -377,6 +400,13 @@ def to_markdown(rep: dict) -> str:
         lam = "" if r["lam"] is None else r["lam"]
         lines.append(f"| {r['router']} | {lam} | {r['accuracy']:.3f} | {r['mean_latency_s']:.2f} | "
                      f"{r['mean_compute_s']:.2f} | {diff} | {used} |")
+    for name, tab in (rep.get("vote_agreement") or {}).items():
+        lines += [f"\n## Agreement as confidence (vote:{name}: {', '.join(tab['models'])})\n",
+                  "Models that returned the winning non-empty result (0 = all empty or failing). "
+                  "'>= agree' = answer only at this agreement or higher.\n",
+                  "| agree | n | share | accuracy | coverage (>=) | accuracy (>=) |", "|---|---|---|---|---|---|"]
+        lines += [f"| {r['agree']} | {r['n']} | {r['share']:.0%} | {r['accuracy']:.3f} | "
+                  f"{r['coverage_at_least']:.0%} | {r['accuracy_at_least']:.3f} |" for r in tab["rows"]]
     return "\n".join(lines) + "\n"
 
 
