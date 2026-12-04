@@ -272,9 +272,17 @@ class Executor:
         # Only key -> byte offset in exec_cache.jsonl is kept in memory; results are read back on
         # demand (holding every result set in RAM is what blew the job's memory limit).
         self.cache: dict[str, int] = {}
-        cache_path.touch()
-        self.fh = cache_path.open("a+b")
-        self.fh.seek(0)
+        self.fh = None  # opened on first use: no cache file unless something is cached
+        if cache_path.exists():
+            self._index()
+
+    def _file(self):
+        if self.fh is None:
+            self.fh = self.path.open("a+b")
+        return self.fh
+
+    def _index(self):
+        self._file().seek(0)
         complete = True
         while True:
             off, line = self.fh.tell(), self.fh.readline()
@@ -306,7 +314,7 @@ class Executor:
             res = self._remote(endpoint, query)
         if res["ok"] or res["error"] != "transient":
             # cache final outcomes (results, parse errors, timeouts); never rate limits/outages
-            self.fh.seek(0, os.SEEK_END)
+            self._file().seek(0, os.SEEK_END)
             self.cache[key] = self.fh.tell()
             self.fh.write((json.dumps({"key": key, "res": res}) + "\n").encode())
             self.fh.flush()
@@ -374,7 +382,8 @@ class Executor:
         return bytes(buf)
 
     def close(self):
-        self.fh.close()
+        if self.fh is not None:
+            self.fh.close()
         if self.local:
             self.local.close()
 

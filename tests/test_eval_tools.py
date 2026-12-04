@@ -204,3 +204,49 @@ def test_transient_failures_are_excluded_not_scored_wrong():
     assert score.exec_scores(_FakeExec({"GOLD": down}), row, "P") == {"exec_unavailable": True}
     timeout = {"ok": False, "error": "timeout"}
     assert score.exec_scores(_FakeExec({"GOLD": ok, "P": timeout}), row, "P")["exec_match"] is False
+
+
+def test_oversized_results_are_too_large_not_kept(tmp_path, monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    monkeypatch.setattr(score, "MAX_ROWS", 2)
+    rows = {"head": {"vars": ["x"]}, "results": {"bindings": [{"x": {"value": str(i)}} for i in range(3)]}}
+    ex, _ = _mock_executor(tmp_path, monkeypatch, [httpx.Response(200, json=rows)])
+    assert ex.run("http://golem/sparql", "BIG") == {"ok": False, "error": "too large"}
+    monkeypatch.setattr(score, "MAX_BYTES", 10)
+    ex, _ = _mock_executor(tmp_path / "b", monkeypatch, [httpx.Response(200, json=rows)])
+    assert ex.run("http://golem/sparql", "BIG") == {"ok": False, "error": "too large"}
+    row = {"source": "golem", "group": "golem:g", "sparql": "GOLD"}
+    ok = {"ok": True, "rows": {"rows": ['["1"]']}}
+    big = {"ok": False, "error": "too large"}
+    assert score.exec_scores(_FakeExec({"GOLD": ok, "P": big}), row, "P")["exec_error"] == "too large"
+    assert score.exec_scores(_FakeExec({"GOLD": big}), row, "P") == {"exec_gold_failed": True}
+
+
+def test_cache_is_indexed_and_survives_a_cut_off_line(tmp_path, monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    ok = {"head": {"vars": ["x"]}, "results": {"bindings": [{"x": {"value": "1"}}]}}
+    ex, calls = _mock_executor(tmp_path, monkeypatch, [httpx.Response(200, json=ok)])
+    first = ex.run("http://golem/sparql", "Q")
+    ex.close()
+    with (tmp_path / "cache.jsonl").open("a") as fh:
+        fh.write('{"key": "' + "0" * 64 + '", "res": {"ok": tr')       # killed mid-write
+    ex, calls = _mock_executor(tmp_path, monkeypatch, [httpx.Response(200, json=ok)])
+    assert ex.run("http://golem/sparql", "Q") == first and not calls  # from the cache
+    assert isinstance(next(iter(ex.cache.values())), int)              # offsets, not results
+    ex.run("http://golem/sparql", "Q2")
+    ex.close()
+    ex, calls = _mock_executor(tmp_path, monkeypatch, [])
+    assert len(ex.cache) == 2 and ex.run("http://golem/sparql", "Q2")["ok"] and not calls
+
+
+def test_local_kg_row_cap(tmp_path, monkeypatch):
+    pytest.importorskip("pyoxigraph")
+    monkeypatch.setenv("N4C_EXEC_MAX_ROWS", "3")  # the worker is a spawned process: reads the env
+    ns = score.SPIDER_NS
+    (tmp_path / "kg.ttl").write_text("".join(f"<{ns}s/{i}> a <{ns}s> .\n" for i in range(5)), encoding="utf-8")
+    ex = score.Executor(tmp_path / "cache.jsonl", spider_kg=tmp_path, remote=False)
+    try:
+        assert ex.run("oxigraph:kg", "SELECT ?a ?b WHERE { ?a a :s . ?b a :s }")["error"] == "too large"
+        assert len(ex.run("oxigraph:kg", "SELECT ?a WHERE { ?a a :s } LIMIT 3")["rows"]["rows"]) == 3
+    finally:
+        ex.close()
