@@ -182,6 +182,18 @@ python3 -I tools/eval/score.py --data datasets/normalized --gold-only --execute 
 # copy results/gold/exec_cache.jsonl to $N4C_WORK/results/<run>/scores/ to reuse it
 ```
 
+Routing (which model per question), fitted on `calibration` and evaluated on `test`:
+
+```bash
+python3 -I tools/eval/route.py --data datasets/normalized \
+    --scores evaluation/eval-2026-12-04/item_scores.jsonl --out results/routing
+```
+
+It compares fixed models, per-source / per-(source, language) tables, a logistic router on
+question-text features and the oracle, with a latency penalty (`--lam`) and paired-bootstrap
+CIs against the best single model. `--predictions` scores an external router (e.g. the broker's
+own recommendations). Result for eval-2026-12-04: `evaluation/eval-2026-12-04/routing/`.
+
 ### Pyxis/Enroot clusters: build the image once
 
 Ollama is installed **into a container image** instead of the setup step:

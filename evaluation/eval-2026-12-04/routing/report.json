@@ -1,0 +1,396 @@
+{
+  "target": "exec_match",
+  "n_train": 270,
+  "n_test": 365,
+  "models": [
+    "gemma4:12b",
+    "glm-4.7-flash:latest",
+    "llama3.1:8b",
+    "llama3.2:3b",
+    "qwen2.5-coder:latest",
+    "qwen3-coder:30b",
+    "qwen3.8:27b"
+  ],
+  "best_fixed_on_calibration": "qwen3.8:27b",
+  "calibration_accuracy": {
+    "gemma4:12b": 0.2185,
+    "glm-4.7-flash:latest": 0.2444,
+    "llama3.1:8b": 0.1704,
+    "llama3.2:3b": 0.063,
+    "qwen2.5-coder:latest": 0.1926,
+    "qwen3-coder:30b": 0.237,
+    "qwen3.8:27b": 0.2481
+  },
+  "expected_latency_s": {
+    "golem|gemma4:12b": 2.811,
+    "golem|glm-4.7-flash:latest": 1.867,
+    "golem|llama3.1:8b": 1.863,
+    "golem|llama3.2:3b": 1.639,
+    "golem|qwen2.5-coder:latest": 1.504,
+    "golem|qwen3-coder:30b": 2.231,
+    "golem|qwen3.8:27b": 4.504,
+    "qald10|gemma4:12b": 6.286,
+    "qald10|glm-4.7-flash:latest": 3.111,
+    "qald10|llama3.1:8b": 2.442,
+    "qald10|llama3.2:3b": 1.901,
+    "qald10|qwen2.5-coder:latest": 2.09,
+    "qald10|qwen3-coder:30b": 3.373,
+    "qald10|qwen3.8:27b": 6.939,
+    "qald9plus|gemma4:12b": 3.749,
+    "qald9plus|glm-4.7-flash:latest": 2.131,
+    "qald9plus|llama3.1:8b": 1.726,
+    "qald9plus|llama3.2:3b": 1.374,
+    "qald9plus|qwen2.5-coder:latest": 1.716,
+    "qald9plus|qwen3-coder:30b": 2.729,
+    "qald9plus|qwen3.8:27b": 5.175,
+    "spider4sparql|gemma4:12b": 3.638,
+    "spider4sparql|glm-4.7-flash:latest": 2.884,
+    "spider4sparql|llama3.1:8b": 2.659,
+    "spider4sparql|llama3.2:3b": 1.954,
+    "spider4sparql|qwen2.5-coder:latest": 2.252,
+    "spider4sparql|qwen3-coder:30b": 3.266,
+    "spider4sparql|qwen3.8:27b": 5.683
+  },
+  "results": [
+    {
+      "router": "fixed:gemma4:12b",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.2301,
+      "mean_latency_s": 4.438,
+      "models_used": {
+        "gemma4:12b": 365
+      },
+      "vs_best_fixed": {
+        "diff": -0.0548,
+        "lo95": -0.0849,
+        "hi95": -0.0274
+      }
+    },
+    {
+      "router": "fixed:glm-4.7-flash:latest",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.2356,
+      "mean_latency_s": 3.483,
+      "models_used": {
+        "glm-4.7-flash:latest": 365
+      },
+      "vs_best_fixed": {
+        "diff": -0.0493,
+        "lo95": -0.0822,
+        "hi95": -0.0164
+      }
+    },
+    {
+      "router": "fixed:llama3.1:8b",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.2027,
+      "mean_latency_s": 2.626,
+      "models_used": {
+        "llama3.1:8b": 365
+      },
+      "vs_best_fixed": {
+        "diff": -0.0822,
+        "lo95": -0.1205,
+        "hi95": -0.0466
+      }
+    },
+    {
+      "router": "fixed:llama3.2:3b",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.1014,
+      "mean_latency_s": 2.162,
+      "models_used": {
+        "llama3.2:3b": 365
+      },
+      "vs_best_fixed": {
+        "diff": -0.1836,
+        "lo95": -0.2274,
+        "hi95": -0.1397
+      }
+    },
+    {
+      "router": "fixed:qwen2.5-coder:latest",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.2438,
+      "mean_latency_s": 2.098,
+      "models_used": {
+        "qwen2.5-coder:latest": 365
+      },
+      "vs_best_fixed": {
+        "diff": -0.0411,
+        "lo95": -0.074,
+        "hi95": -0.0082
+      }
+    },
+    {
+      "router": "fixed:qwen3-coder:30b",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.2822,
+      "mean_latency_s": 3.4,
+      "models_used": {
+        "qwen3-coder:30b": 365
+      },
+      "vs_best_fixed": {
+        "diff": -0.0027,
+        "lo95": -0.0329,
+        "hi95": 0.0247
+      }
+    },
+    {
+      "router": "fixed:qwen3.8:27b",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.2849,
+      "mean_latency_s": 5.814,
+      "models_used": {
+        "qwen3.8:27b": 365
+      }
+    },
+    {
+      "router": "per-source",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.2767,
+      "mean_latency_s": 4.717,
+      "models_used": {
+        "qwen3.8:27b": 192,
+        "glm-4.7-flash:latest": 173
+      },
+      "vs_best_fixed": {
+        "diff": -0.0082,
+        "lo95": -0.0247,
+        "hi95": 0.0082
+      }
+    },
+    {
+      "router": "source+lang",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.2822,
+      "mean_latency_s": 4.654,
+      "models_used": {
+        "qwen3.8:27b": 175,
+        "glm-4.7-flash:latest": 123,
+        "gemma4:12b": 67
+      },
+      "vs_best_fixed": {
+        "diff": -0.0027,
+        "lo95": -0.0192,
+        "hi95": 0.0137
+      }
+    },
+    {
+      "router": "logistic",
+      "lam": 0.0,
+      "n": 365,
+      "accuracy": 0.263,
+      "mean_latency_s": 4.006,
+      "models_used": {
+        "qwen3.8:27b": 130,
+        "glm-4.7-flash:latest": 92,
+        "qwen2.5-coder:latest": 66,
+        "qwen3-coder:30b": 31,
+        "gemma4:12b": 28,
+        "llama3.1:8b": 18
+      },
+      "vs_best_fixed": {
+        "diff": -0.0219,
+        "lo95": -0.0466,
+        "hi95": 0.0055
+      }
+    },
+    {
+      "router": "per-source",
+      "lam": 0.01,
+      "n": 365,
+      "accuracy": 0.2767,
+      "mean_latency_s": 4.3,
+      "models_used": {
+        "glm-4.7-flash:latest": 173,
+        "qwen3.8:27b": 148,
+        "qwen3-coder:30b": 44
+      },
+      "vs_best_fixed": {
+        "diff": -0.0082,
+        "lo95": -0.0274,
+        "hi95": 0.011
+      }
+    },
+    {
+      "router": "source+lang",
+      "lam": 0.01,
+      "n": 365,
+      "accuracy": 0.2795,
+      "mean_latency_s": 4.171,
+      "models_used": {
+        "qwen3.8:27b": 148,
+        "glm-4.7-flash:latest": 123,
+        "qwen2.5-coder:latest": 67,
+        "qwen3-coder:30b": 27
+      },
+      "vs_best_fixed": {
+        "diff": -0.0055,
+        "lo95": -0.0274,
+        "hi95": 0.0137
+      }
+    },
+    {
+      "router": "logistic",
+      "lam": 0.01,
+      "n": 365,
+      "accuracy": 0.2493,
+      "mean_latency_s": 3.584,
+      "models_used": {
+        "glm-4.7-flash:latest": 95,
+        "qwen2.5-coder:latest": 84,
+        "qwen3.8:27b": 79,
+        "qwen3-coder:30b": 53,
+        "gemma4:12b": 26,
+        "llama3.1:8b": 24,
+        "llama3.2:3b": 4
+      },
+      "vs_best_fixed": {
+        "diff": -0.0356,
+        "lo95": -0.0658,
+        "hi95": -0.0055
+      }
+    },
+    {
+      "router": "per-source",
+      "lam": 0.02,
+      "n": 365,
+      "accuracy": 0.2658,
+      "mean_latency_s": 2.979,
+      "models_used": {
+        "glm-4.7-flash:latest": 173,
+        "qwen3-coder:30b": 148,
+        "qwen2.5-coder:latest": 44
+      },
+      "vs_best_fixed": {
+        "diff": -0.0192,
+        "lo95": -0.0493,
+        "hi95": 0.011
+      }
+    },
+    {
+      "router": "source+lang",
+      "lam": 0.02,
+      "n": 365,
+      "accuracy": 0.2712,
+      "mean_latency_s": 3.112,
+      "models_used": {
+        "qwen3-coder:30b": 175,
+        "glm-4.7-flash:latest": 123,
+        "qwen2.5-coder:latest": 67
+      },
+      "vs_best_fixed": {
+        "diff": -0.0137,
+        "lo95": -0.0466,
+        "hi95": 0.0164
+      }
+    },
+    {
+      "router": "logistic",
+      "lam": 0.02,
+      "n": 365,
+      "accuracy": 0.2466,
+      "mean_latency_s": 3.378,
+      "models_used": {
+        "qwen2.5-coder:latest": 104,
+        "glm-4.7-flash:latest": 98,
+        "qwen3-coder:30b": 70,
+        "qwen3.8:27b": 44,
+        "llama3.1:8b": 27,
+        "gemma4:12b": 17,
+        "llama3.2:3b": 5
+      },
+      "vs_best_fixed": {
+        "diff": -0.0384,
+        "lo95": -0.0685,
+        "hi95": -0.0082
+      }
+    },
+    {
+      "router": "per-source",
+      "lam": 0.05,
+      "n": 365,
+      "accuracy": 0.2658,
+      "mean_latency_s": 2.979,
+      "models_used": {
+        "glm-4.7-flash:latest": 173,
+        "qwen3-coder:30b": 148,
+        "qwen2.5-coder:latest": 44
+      },
+      "vs_best_fixed": {
+        "diff": -0.0192,
+        "lo95": -0.0493,
+        "hi95": 0.011
+      }
+    },
+    {
+      "router": "source+lang",
+      "lam": 0.05,
+      "n": 365,
+      "accuracy": 0.2658,
+      "mean_latency_s": 2.871,
+      "models_used": {
+        "qwen3-coder:30b": 148,
+        "qwen2.5-coder:latest": 111,
+        "glm-4.7-flash:latest": 106
+      },
+      "vs_best_fixed": {
+        "diff": -0.0192,
+        "lo95": -0.0521,
+        "hi95": 0.011
+      }
+    },
+    {
+      "router": "logistic",
+      "lam": 0.05,
+      "n": 365,
+      "accuracy": 0.2247,
+      "mean_latency_s": 2.909,
+      "models_used": {
+        "qwen2.5-coder:latest": 134,
+        "glm-4.7-flash:latest": 116,
+        "qwen3-coder:30b": 66,
+        "llama3.1:8b": 37,
+        "llama3.2:3b": 9,
+        "gemma4:12b": 2,
+        "qwen3.8:27b": 1
+      },
+      "vs_best_fixed": {
+        "diff": -0.0603,
+        "lo95": -0.0959,
+        "hi95": -0.0247
+      }
+    },
+    {
+      "router": "oracle",
+      "lam": null,
+      "n": 365,
+      "accuracy": 0.3671,
+      "mean_latency_s": 2.134,
+      "models_used": {
+        "llama3.2:3b": 168,
+        "qwen2.5-coder:latest": 155,
+        "glm-4.7-flash:latest": 12,
+        "qwen3-coder:30b": 11,
+        "llama3.1:8b": 10,
+        "qwen3.8:27b": 7,
+        "gemma4:12b": 2
+      },
+      "vs_best_fixed": {
+        "diff": 0.0822,
+        "lo95": 0.0548,
+        "hi95": 0.1123
+      }
+    }
+  ]
+}

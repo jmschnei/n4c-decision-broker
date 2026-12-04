@@ -1,0 +1,174 @@
+{
+  "per-source": {
+    "golem|en": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.243,
+        "qwen3.8:27b": 0.215,
+        "gemma4:12b": 0.213,
+        "qwen3-coder:30b": 0.2,
+        "qwen2.5-coder:latest": 0.197,
+        "llama3.1:8b": 0.097,
+        "llama3.2:3b": 0.019
+      }
+    },
+    "golem|es": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.243,
+        "qwen3.8:27b": 0.215,
+        "gemma4:12b": 0.213,
+        "qwen3-coder:30b": 0.2,
+        "qwen2.5-coder:latest": 0.197,
+        "llama3.1:8b": 0.097,
+        "llama3.2:3b": 0.019
+      }
+    },
+    "qald10|de": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.113,
+        "qwen3-coder:30b": 0.112,
+        "glm-4.7-flash:latest": 0.095,
+        "qwen2.5-coder:latest": 0.09,
+        "gemma4:12b": 0.074,
+        "llama3.1:8b": 0.07,
+        "llama3.2:3b": 0.042
+      }
+    },
+    "qald10|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.113,
+        "qwen3-coder:30b": 0.112,
+        "glm-4.7-flash:latest": 0.095,
+        "qwen2.5-coder:latest": 0.09,
+        "gemma4:12b": 0.074,
+        "llama3.1:8b": 0.07,
+        "llama3.2:3b": 0.042
+      }
+    },
+    "qald9plus|de": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.168,
+        "qwen3-coder:30b": 0.112,
+        "qwen3.8:27b": 0.095,
+        "qwen2.5-coder:latest": 0.09,
+        "gemma4:12b": 0.056,
+        "llama3.1:8b": 0.052,
+        "llama3.2:3b": 0.024
+      }
+    },
+    "qald9plus|en": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.168,
+        "qwen3-coder:30b": 0.112,
+        "qwen3.8:27b": 0.095,
+        "qwen2.5-coder:latest": 0.09,
+        "gemma4:12b": 0.056,
+        "llama3.1:8b": 0.052,
+        "llama3.2:3b": 0.024
+      }
+    },
+    "spider4sparql|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.415,
+        "qwen3-coder:30b": 0.387,
+        "gemma4:12b": 0.377,
+        "glm-4.7-flash:latest": 0.36,
+        "llama3.1:8b": 0.329,
+        "qwen2.5-coder:latest": 0.293,
+        "llama3.2:3b": 0.122
+      }
+    }
+  },
+  "source+lang": {
+    "golem|en": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.273,
+        "qwen3.8:27b": 0.221,
+        "gemma4:12b": 0.197,
+        "qwen3-coder:30b": 0.195,
+        "qwen2.5-coder:latest": 0.17,
+        "llama3.1:8b": 0.109,
+        "llama3.2:3b": 0.027
+      }
+    },
+    "golem|es": {
+      "model": "gemma4:12b",
+      "p": {
+        "gemma4:12b": 0.23,
+        "qwen2.5-coder:latest": 0.228,
+        "glm-4.7-flash:latest": 0.206,
+        "qwen3.8:27b": 0.202,
+        "qwen3-coder:30b": 0.2,
+        "llama3.1:8b": 0.071,
+        "llama3.2:3b": 0.003
+      }
+    },
+    "qald10|de": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.128,
+        "qwen3.8:27b": 0.102,
+        "qwen3-coder:30b": 0.102,
+        "qwen2.5-coder:latest": 0.099,
+        "gemma4:12b": 0.096,
+        "llama3.1:8b": 0.096,
+        "llama3.2:3b": 0.063
+      }
+    },
+    "qald10|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.103,
+        "qwen3-coder:30b": 0.102,
+        "qwen2.5-coder:latest": 0.058,
+        "glm-4.7-flash:latest": 0.019,
+        "gemma4:12b": 0.015,
+        "llama3.1:8b": 0.014,
+        "llama3.2:3b": 0.008
+      }
+    },
+    "qald9plus|de": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.182,
+        "qwen3-coder:30b": 0.143,
+        "qwen3.8:27b": 0.109,
+        "qwen2.5-coder:latest": 0.077,
+        "gemma4:12b": 0.04,
+        "llama3.1:8b": 0.039,
+        "llama3.2:3b": 0.004
+      }
+    },
+    "qald9plus|en": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.137,
+        "qwen2.5-coder:latest": 0.088,
+        "qwen3-coder:30b": 0.056,
+        "qwen3.8:27b": 0.053,
+        "gemma4:12b": 0.046,
+        "llama3.1:8b": 0.045,
+        "llama3.2:3b": 0.04
+      }
+    },
+    "spider4sparql|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.423,
+        "qwen3-coder:30b": 0.394,
+        "gemma4:12b": 0.384,
+        "glm-4.7-flash:latest": 0.365,
+        "llama3.1:8b": 0.336,
+        "qwen2.5-coder:latest": 0.298,
+        "llama3.2:3b": 0.125
+      }
+    }
+  }
+}

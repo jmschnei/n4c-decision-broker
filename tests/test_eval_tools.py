@@ -1,4 +1,5 @@
 """Evaluation tooling (tools/eval): pure helpers, no model or network."""
+import json
 import sys
 from pathlib import Path
 
@@ -250,3 +251,26 @@ def test_local_kg_row_cap(tmp_path, monkeypatch):
         assert len(ex.run("oxigraph:kg", "SELECT ?a WHERE { ?a a :s } LIMIT 3")["rows"]["rows"]) == 3
     finally:
         ex.close()
+
+
+def test_router_learns_a_per_source_preference(tmp_path):
+    route = pytest.importorskip("route")
+    qs, scores = [], []
+    for k in range(40):  # model "a" is right on golem, "b" on qald10; "b" is slower
+        src = "golem" if k % 2 else "qald10"
+        split = "calibration" if k < 20 else "test"
+        qs.append({"id": f"q{k}", "source": src, "language": "en", "question": f"how many things {k}?",
+                   "split": split})
+        for m in ("a", "b"):
+            right = (m == "a") == (src == "golem")
+            scores.append({"id": f"q{k}", "model": m, "exec_match": right, "latency_s": 1.0 if m == "a" else 3.0})
+    scores.append({"id": "q0", "model": "a"})  # never routed: no label for one model
+    (tmp_path / "eval_sample.jsonl").write_text("\n".join(json.dumps(q) for q in qs), encoding="utf-8")
+    (tmp_path / "s.jsonl").write_text("\n".join(json.dumps(s) for s in scores), encoding="utf-8")
+    items, models = route.load(tmp_path, tmp_path / "s.jsonl")
+    assert models == ["a", "b"] and "q0" not in {i["id"] for i in items}
+    rep, _, _ = route.run(items, models, [0.0, 1.0])
+    acc = {(r["router"], r["lam"]): r["accuracy"] for r in rep["results"]}
+    assert acc[("per-source", 0.0)] == 1.0 and acc[("fixed:a", 0.0)] == 0.5
+    assert acc[("per-source", 1.0)] < 1.0      # a high latency penalty always picks fast "a"
+    assert acc[("oracle", None)] == 1.0
