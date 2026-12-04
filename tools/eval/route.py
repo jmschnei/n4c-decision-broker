@@ -17,7 +17,11 @@ Routers (each picks argmax over models of  P(correct) - lam * latency_s):
   per-source       success rate per (source, model)
   source+lang      per (source, language, model), shrunk towards per-source (m-estimate)
   logistic         one L2 logistic regression per model on the features above
+  cascade:<chain>  run models in turn until one returns a non-empty result (chain fitted on calibration)
+  vote:topK        run the K best models (in parallel); the result most of them return wins
   oracle           cheapest model that is correct, if any (upper bound)
+cascade/vote only look at the prediction's own result (score.py's exec_hash, no gold), so they
+need item_scores from score.py >= exec_hash: re-score older runs (fast: results are cached).
   external         --predictions JSONL {"id", "model"}: e.g. the broker's own recommendations
 
 Writes report.md, report.json and policy.json (per-source / source+lang choice tables).
@@ -87,6 +91,8 @@ def load(data: Path, scores: Path):
             "id": qid, "row": qs[qid], "split": qs[qid]["split"],
             "y": {m: float(by_model[m][TARGET]) for m in models},
             "lat": {m: by_model[m].get("latency_s") or 0.0 for m in models},
+            # gold-free result of running the prediction (score.py >= exec_hash): None = error
+            "hash": {m: by_model[m].get("exec_hash") if by_model[m].get("exec_ok") else None for m in models},
         })
     items.sort(key=lambda i: i["id"])
     return items, models
@@ -221,11 +227,55 @@ def oracle_choice(item, lat):
     return min(sorted(pool), key=lambda mo: lat.get((src, mo), 0.0))
 
 
-def evaluate(picks: list[tuple[dict, str]]) -> dict:
+# ---- post-execution routers: run model(s), look at the result (no gold), pick an answer.
+# A pick is (model whose answer is used, latency_s, compute_s = GPU seconds spent).
+def useful(h) -> bool:
+    """Executed and returned something: an empty or false result is never right in practice."""
+    return h is not None and h not in ("empty", "bool:False")
+
+
+def cascade_pick(item, chain):
+    spent = 0.0
+    for j, mo in enumerate(chain):
+        spent += item["lat"][mo]
+        if useful(item["hash"][mo]) or j == len(chain) - 1:
+            return mo, spent, spent
+
+
+def vote_pick(item, ranked):
+    """Run `ranked` models in parallel; the answer most of them return wins (ties: better model)."""
+    votes = defaultdict(int)
+    for mo in ranked:
+        if useful(item["hash"][mo]):
+            votes[item["hash"][mo]] += 1
+    pick = ranked[0]
+    if votes:
+        top = max(votes.values())
+        pick = next(mo for mo in ranked if votes.get(item["hash"][mo]) == top)
+    lats = [item["lat"][mo] for mo in ranked]
+    return pick, max(lats), sum(lats)
+
+
+def best_cascade(train, ranked, lam, max_len=3):
+    """Chain (from the calibration ranking's top 5) maximizing accuracy - lam * latency."""
+    from itertools import permutations
+    best, best_u = (ranked[0],), -math.inf
+    for n in range(1, max_len + 1):
+        for chain in permutations(ranked[:5], n):
+            picks = [cascade_pick(i, chain) for i in train]
+            u = statistics.fmean(i["y"][p[0]] - lam * p[1] for i, p in zip(train, picks))
+            if u > best_u + 1e-9:
+                best, best_u = chain, u
+    return best
+
+
+def evaluate(test, picks) -> dict:
+    picks = [p if isinstance(p, tuple) else (p, test[k]["lat"][p], test[k]["lat"][p]) for k, p in enumerate(picks)]
     return {"n": len(picks),
-            "accuracy": round(statistics.fmean(i["y"][m] for i, m in picks), 4),
-            "mean_latency_s": round(statistics.fmean(i["lat"][m] for i, m in picks), 3),
-            "models_used": dict(sorted(_count(m for _, m in picks).items(), key=lambda kv: -kv[1]))}
+            "accuracy": round(statistics.fmean(i["y"][p[0]] for i, p in zip(test, picks)), 4),
+            "mean_latency_s": round(statistics.fmean(p[1] for p in picks), 3),
+            "mean_compute_s": round(statistics.fmean(p[2] for p in picks), 3),
+            "models_used": dict(sorted(_count(p[0] for p in picks).items(), key=lambda kv: -kv[1]))}
 
 
 def _count(xs):
@@ -235,10 +285,11 @@ def _count(xs):
     return dict(out)
 
 
-def bootstrap_diff(test, a: list[str], b: list[str], reps=2000, seed=0):
+def bootstrap_diff(test, a: list, b: list, reps=2000, seed=0):
     """Paired bootstrap of accuracy(a) - accuracy(b) on the same test items: (diff, lo95, hi95)."""
     rng = random.Random(seed)
-    d = [test[k]["y"][a[k]] - test[k]["y"][b[k]] for k in range(len(test))]
+    m = [p[0] if isinstance(p, tuple) else p for p in a]
+    d = [test[k]["y"][m[k]] - test[k]["y"][b[k]] for k in range(len(test))]
     n = len(d)
     sims = sorted(statistics.fmean(d[rng.randrange(n)] for _ in range(n)) for _ in range(reps))
     return round(statistics.fmean(d), 4), round(sims[int(0.025 * reps)], 4), round(sims[int(0.975 * reps)], 4)
@@ -268,13 +319,26 @@ def run(items, models, lams, external=None):
             if isinstance(r, (Fixed, External)) and lam != lams[0]:
                 continue  # lam does not change a fixed choice
             picks = [choose(r, i, lat, lam, best) for i in test]
-            res = {"router": r.name, "lam": lam, **evaluate(list(zip(test, picks)))}
+            res = {"router": r.name, "lam": lam, **evaluate(test, picks)}
             if not isinstance(r, Fixed) or r.model != best:
                 res["vs_best_fixed"] = dict(zip(("diff", "lo95", "hi95"), bootstrap_diff(test, picks, base_picks)))
             results.append(res)
+
+    def add(name, lam, picks):
+        results.append({"router": name, "lam": lam, **evaluate(test, picks),
+                        "vs_best_fixed": dict(zip(("diff", "lo95", "hi95"), bootstrap_diff(test, picks, base_picks)))})
+
+    has_signals = any(h is not None for i in items for h in i["hash"].values())
+    if has_signals:  # needs score.py's exec_hash (re-score older runs)
+        ranked = sorted(sorted(models), key=lambda mo: -train_acc[mo])
+        for lam in lams:
+            chain = best_cascade(train, ranked, lam)
+            if len(chain) > 1:
+                add("cascade:" + ">".join(chain), lam, [cascade_pick(i, chain) for i in test])
+        for k in (3, 5, len(models)):
+            add(f"vote:top{k}", None, [vote_pick(i, ranked[:k]) for i in test])
     orc = [oracle_choice(i, lat) for i in test]
-    results.append({"router": "oracle", "lam": None, **evaluate(list(zip(test, orc))),
-                    "vs_best_fixed": dict(zip(("diff", "lo95", "hi95"), bootstrap_diff(test, orc, base_picks)))})
+    add("oracle", None, orc)
     return {"target": TARGET, "n_train": len(train), "n_test": len(test), "models": models,
             "best_fixed_on_calibration": best, "calibration_accuracy": {k: round(v, 4) for k, v in train_acc.items()},
             "expected_latency_s": {f"{s}|{m}": round(v, 3) for (s, m), v in sorted(lat.items())},
@@ -301,15 +365,18 @@ def to_markdown(rep: dict) -> str:
     lines = [f"# Routing ({rep['target']}): fit on calibration (n={rep['n_train']}), "
              f"evaluated on test (n={rep['n_test']})\n",
              f"Baseline = best single model on calibration: **{rep['best_fixed_on_calibration']}**. "
-             "`diff` = accuracy minus baseline on the same test questions, 95% paired-bootstrap CI.\n",
-             "| router | lam | accuracy | mean latency (s) | diff vs baseline [95% CI] | models used |",
-             "|---|---|---|---|---|---|"]
+             "`diff` = accuracy minus baseline on the same test questions, 95% paired-bootstrap CI. "
+             "Latency = wall clock (vote: models in parallel); compute = GPU seconds spent "
+             "(cascade/vote run several models).\n",
+             "| router | lam | accuracy | latency (s) | compute (s) | diff vs baseline [95% CI] | answers from |",
+             "|---|---|---|---|---|---|---|"]
     for r in sorted(rep["results"], key=lambda r: (r["router"] == "oracle", -r["accuracy"], r["mean_latency_s"])):
         v = r.get("vs_best_fixed")
         diff = f"{v['diff']:+.3f} [{v['lo95']:+.3f}, {v['hi95']:+.3f}]" if v else "baseline"
         used = ", ".join(f"{m} {c}" for m, c in list(r["models_used"].items())[:3])
         lam = "" if r["lam"] is None else r["lam"]
-        lines.append(f"| {r['router']} | {lam} | {r['accuracy']:.3f} | {r['mean_latency_s']:.2f} | {diff} | {used} |")
+        lines.append(f"| {r['router']} | {lam} | {r['accuracy']:.3f} | {r['mean_latency_s']:.2f} | "
+                     f"{r['mean_compute_s']:.2f} | {diff} | {used} |")
     return "\n".join(lines) + "\n"
 
 

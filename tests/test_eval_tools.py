@@ -274,3 +274,25 @@ def test_router_learns_a_per_source_preference(tmp_path):
     assert acc[("per-source", 0.0)] == 1.0 and acc[("fixed:a", 0.0)] == 0.5
     assert acc[("per-source", 1.0)] < 1.0      # a high latency penalty always picks fast "a"
     assert acc[("oracle", None)] == 1.0
+
+
+def test_result_signals_ignore_row_and_column_order():
+    a = score.result_signals({"rows": ['["x", "1"]', '["y", "2"]']})
+    b = score.result_signals({"rows": ['["2", "y"]', '["1", "x"]']})
+    assert a == b and a["exec_rows"] == 2
+    assert score.result_signals({"rows": []})["exec_hash"] == "empty"
+    assert score.result_signals({"bool": True}) == {"exec_rows": None, "exec_hash": "bool:True"}
+    row = {"source": "golem", "group": "golem:g", "sparql": "GOLD"}
+    ok = {"ok": True, "rows": {"rows": ['["1"]']}}
+    assert score.exec_scores(_FakeExec({"GOLD": ok, "P": ok}), row, "P")["exec_rows"] == 1
+
+
+def test_vote_and_cascade_use_only_gold_free_signals():
+    route = pytest.importorskip("route")
+    item = {"y": {"a": 0.0, "b": 1.0, "c": 1.0}, "lat": {"a": 1.0, "b": 2.0, "c": 4.0},
+            "hash": {"a": "h1", "b": "h2", "c": "h2"}}
+    assert route.vote_pick(item, ["a", "b", "c"]) == ("b", 4.0, 7.0)   # 2 votes beat the top model
+    item["hash"] = {"a": "empty", "b": None, "c": "h3"}
+    assert route.cascade_pick(item, ["a", "b", "c"]) == ("c", 7.0, 7.0)  # empty / error -> next
+    assert route.cascade_pick(item, ["a", "b"])[0] == "b"                # last one answers anyway
+    assert route.vote_pick(item, ["a", "b"])[0] == "a"                   # nothing useful: top model

@@ -432,12 +432,24 @@ def exec_scores(ex: Executor, row: dict, gen: str) -> dict:
     if not o["ok"]:
         return {"exec_ok": False, "exec_match": False, "exec_f1": 0.0, "exec_error": o["error"]}
     a, b = g["rows"], o["rows"]
+    seen = result_signals(b)  # gold-free: what a router could observe after running the query
     if "bool" in a or "bool" in b:
         same = a == b
-        return {"exec_ok": True, "exec_match": same, "exec_f1": 1.0 if same else 0.0}
+        return {"exec_ok": True, "exec_match": same, "exec_f1": 1.0 if same else 0.0, **seen}
     sa, sb = set(a["rows"]), best_column_order(a["rows"], b["rows"])
     _, _, f1 = prf(sb, sa)
-    return {"exec_ok": True, "exec_match": sa == sb, "exec_f1": f1}
+    return {"exec_ok": True, "exec_match": sa == sb, "exec_f1": f1, **seen}
+
+
+def result_signals(res: dict) -> dict:
+    """Row count and a short hash of a prediction's result. The hash ignores row and column
+    order, so two models returning the same answer hash alike (used for cross-model voting)."""
+    if "bool" in res:
+        return {"exec_rows": None, "exec_hash": f"bool:{bool(res['bool'])}"}
+    rows = sorted(json.dumps(sorted(json.loads(r), key=lambda v: (v is None, str(v))), ensure_ascii=False)
+                  for r in res["rows"])
+    return {"exec_rows": len(rows),
+            "exec_hash": hashlib.sha1("\n".join(rows).encode()).hexdigest()[:16] if rows else "empty"}
 
 
 def best_column_order(gold_rows: list[str], pred_rows: list[str], max_cols: int = 5) -> set[str]:

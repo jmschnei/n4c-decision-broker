@@ -190,7 +190,8 @@ python3 -I tools/eval/route.py --data datasets/normalized \
 ```
 
 It compares fixed models, per-source / per-(source, language) tables, a logistic router on
-question-text features and the oracle, with a latency penalty (`--lam`) and paired-bootstrap
+question-text features, a cascade (next model when a query returns nothing), cross-model voting
+on the returned results, and the oracle, with a latency penalty (`--lam`) and paired-bootstrap
 CIs against the best single model. `--predictions` scores an external router (e.g. the broker's
 own recommendations). Result for eval-2026-12-04: `evaluation/eval-2026-12-04/routing/`.
 
