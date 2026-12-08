@@ -11,7 +11,7 @@ from n4c_decision_broker import __version__
 from n4c_decision_broker.broker import ModelBroker
 from n4c_decision_broker.models import BrokerResponse, QuestionPolicy, QuestionSpec
 
-__all__ = ["BrokerRequestBody", "BatchRequestBody", "create_app", "load_api_keys"]
+__all__ = ["BrokerRequestBody", "BatchRequestBody", "SparqlRequestBody", "create_app", "load_api_keys"]
 
 
 class BrokerRequestBody(BaseModel):
@@ -33,12 +33,20 @@ def load_api_keys(env: Optional[dict] = None) -> list[str]:
     return [k.strip() for k in raw.split(",") if k.strip()]
 
 
-def create_app(broker: ModelBroker, api_keys: Optional[Sequence[str]] = None):
+class SparqlRequestBody(BaseModel):
+    question: str = Field(..., min_length=1)
+    kg: str = "wikidata"
+    language: str = "en"
+    request_id: Union[str, None] = None
+
+
+def create_app(broker: ModelBroker, api_keys: Optional[Sequence[str]] = None, sparql: Any = None):
     """Build the FastAPI app.
 
     ``api_keys``: accepted keys, sent as ``Authorization: Bearer <key>`` or
     ``X-API-Key: <key>``. ``None``/empty disables authentication (local use only).
     ``/v1/broker/health`` is always open so probes keep working.
+    ``sparql``: an optional ``SparqlEnsemble``; enables ``POST /v1/broker/sparql``.
     """
     try:
         from fastapi import Depends, FastAPI, Header, HTTPException
@@ -96,9 +104,23 @@ def create_app(broker: ModelBroker, api_keys: Optional[Sequence[str]] = None):
             "results": [r.model_dump(mode="json") for r in responses],
         }
 
+    if sparql is not None:
+        from n4c_decision_broker.sparql import SparqlDecision
+
+        @app.post("/v1/broker/sparql", response_model=SparqlDecision, dependencies=auth)
+        def sparql_answer(body: SparqlRequestBody) -> SparqlDecision:
+            try:
+                return sparql.answer(body.question, kg=body.kg, language=body.language,
+                                     request_id=body.request_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     @app.get("/v1/broker/metrics", dependencies=auth)
     def metrics() -> dict[str, Any]:
-        return broker.metrics()
+        out = broker.metrics()
+        if sparql is not None:
+            out["sparql"] = sparql.metrics()
+        return out
 
     @app.get("/v1/broker/audit", dependencies=auth)
     def audit(limit: int = 20) -> list[dict[str, Any]]:

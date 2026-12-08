@@ -190,6 +190,80 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _models(spec: str) -> list[str]:
+    return [m for m in spec.replace(",", " ").split() if m]
+
+
+def _build_ensemble(args: argparse.Namespace):
+    from n4c_decision_broker.sparql import (
+        SparqlEnsemble, WikidataLinker, default_kgs, load_examples, load_policy_file,
+    )
+
+    policies = load_policy_file(args.sparql_policy) if args.sparql_policy else {}
+    models = _models(args.sparql_models) if args.sparql_models else []
+    if not models:  # default: the calibrated models, best first
+        models = next((p.models for p in policies.values() if p.models), [])
+    if not models:
+        raise SystemExit("no models: pass --sparql-models or a --sparql-policy file with models")
+    return SparqlEnsemble(
+        models=models,
+        kgs=default_kgs(args.user_agent),
+        policies=policies,
+        examples=load_examples(args.examples or []),
+        shots=args.shots,
+        linker=WikidataLinker(args.user_agent, cache_path=args.link_cache),
+        audit=AuditLog(Path(args.audit_log)),
+    )
+
+
+def cmd_sparql(args: argparse.Namespace) -> int:
+    ens = _build_ensemble(args)
+    try:
+        d = ens.answer(args.question, kg=args.kg, language=args.language)
+    finally:
+        ens.close()
+    if args.json:
+        print(json.dumps(d.model_dump(mode="json"), ensure_ascii=False, indent=2))
+        return 0
+    print(f"{d.status.value.upper()}  {d.votes}/{d.n_models} models agree  ({d.latency_ms / 1000:.1f} s)")
+    for c in d.candidates:
+        mark = "*" if c.model == d.model else " "
+        out = c.error or (f"{c.rows} rows" if c.rows is not None else c.result_hash)
+        print(f" {mark} {c.model:<24} {str(out)[:60]:<60} {c.result_hash or ''}")
+    if d.sparql:
+        print("\n" + d.sparql)
+    if d.result is not None:
+        bindings = (d.result.get("results") or {}).get("bindings")
+        if bindings is None:
+            print(f"\nASK -> {d.result.get('boolean')}")
+        else:
+            print(f"\n{len(bindings)} rows" + (" (truncated)" if d.truncated else ""))
+            for b in bindings[:10]:
+                print("  " + ", ".join(f"{k}={v.get('value')}" for k, v in b.items()))
+    return 0
+
+
+def cmd_calibrate_sparql(args: argparse.Namespace) -> int:
+    from n4c_decision_broker.sparql import calibrate_agreement
+
+    records = []
+    for path in args.scores:
+        records += [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    policies = calibrate_agreement(records, _models(args.models), auto_accuracy=args.target_auto,
+                                   review_accuracy=args.target_review, min_n=args.min_n)
+    report = {
+        "scores": [str(p) for p in args.scores],
+        "targets": {"auto_accuracy": args.target_auto, "review_accuracy": args.target_review, "min_n": args.min_n},
+        "kgs": {kg: p.model_dump(mode="json") for kg, p in policies.items()},
+    }
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     try:
         import uvicorn
@@ -205,7 +279,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if not keys:
         print("warning: no N4C_BROKER_API_KEYS set — REST API is unauthenticated (loopback only)", file=sys.stderr)
     broker = _build_broker(args)
-    uvicorn.run(create_app(broker, api_keys=keys), host=args.host, port=args.port, log_level="info")
+    sparql = _build_ensemble(args) if (args.sparql_models or args.sparql_policy) else None
+    uvicorn.run(create_app(broker, api_keys=keys, sparql=sparql), host=args.host, port=args.port, log_level="info")
     return 0
 
 
@@ -273,11 +348,41 @@ def build_parser() -> argparse.ArgumentParser:
     p_cal.add_argument("--out", type=Path, default=Path("audit/calibration.json"))
     p_cal.set_defaults(func=cmd_calibrate)
 
+    def add_sparql(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--sparql-models", help="Ollama models that vote (default: those in --sparql-policy)")
+        p.add_argument("--sparql-policy", type=Path, help="per-KG thresholds from calibrate-sparql")
+        p.add_argument("--examples", type=Path, action="append",
+                       help="few-shot pool: normalized dataset JSONL (repeatable)")
+        p.add_argument("--shots", type=int, default=3)
+        p.add_argument("--user-agent", default=None,
+                       help="contact info for Wikidata (default: N4C_EVAL_USER_AGENT)")
+        p.add_argument("--link-cache", type=Path, help="Wikidata search cache (JSONL)")
+
     p_serve = sub.add_parser("serve", help="run the REST server")
     add_common(p_serve)
+    add_sparql(p_serve)
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8787)
     p_serve.set_defaults(func=cmd_serve)
+
+    p_sparql = sub.add_parser("sparql", help="text-to-SPARQL: several models vote on the result")
+    add_sparql(p_sparql)
+    p_sparql.add_argument("--question", required=True)
+    p_sparql.add_argument("--kg", default="wikidata", help="wikidata | golem")
+    p_sparql.add_argument("--language", default="en")
+    p_sparql.add_argument("--audit-log", default="audit/decisions.jsonl")
+    p_sparql.add_argument("--json", action="store_true", help="JSON output")
+    p_sparql.set_defaults(func=cmd_sparql)
+
+    p_csp = sub.add_parser("calibrate-sparql",
+                           help="per-KG agreement thresholds from scored evaluation runs (item_scores.jsonl)")
+    p_csp.add_argument("--scores", type=Path, action="append", required=True, help="item_scores.jsonl (repeatable)")
+    p_csp.add_argument("--models", required=True, help="the models that vote")
+    p_csp.add_argument("--target-auto", type=float, default=0.7, help="min accuracy of decided answers")
+    p_csp.add_argument("--target-review", type=float, default=0.3, help="min accuracy of review answers")
+    p_csp.add_argument("--min-n", type=int, default=10, help="min questions backing an agreement level")
+    p_csp.add_argument("--out", type=Path)
+    p_csp.set_defaults(func=cmd_calibrate_sparql)
 
     p_metrics = sub.add_parser("metrics", help="print broker metrics")
     add_common(p_metrics)

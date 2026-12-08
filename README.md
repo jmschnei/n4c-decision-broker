@@ -124,9 +124,64 @@ n4c-decision-broker serve --host 0.0.0.0
 |---|---|
 | `POST /v1/broker/decide` | Single decision (body: `state`, `questions`, optional `policy`) |
 | `POST /v1/broker/batch` | Batch decisions (body: `records`, `questions`) |
+| `POST /v1/broker/sparql` | Text-to-SPARQL by model agreement (body: `question`, `kg`, `language`; needs `--sparql-policy` or `--sparql-models`) |
 | `GET  /v1/broker/health` | Liveness |
 | `GET  /v1/broker/metrics` | Calls, errors, cache stats, policy |
 | `GET  /v1/broker/audit?limit=20` | Recent audit entries |
+
+## Text-to-SPARQL with agreement routing
+
+`SparqlEnsemble` sends a question to several Ollama models in parallel and runs each model's
+query on the knowledge graph. It then groups identical results; row and column order are
+ignored. The largest group wins, and its size (the number of agreeing models) decides the
+status:
+
+| votes for the winning non-empty result | status |
+|---|---|
+| ≥ `decided_min_votes` | `decided` |
+| ≥ `review_min_votes` | `review` |
+| fewer, or every query empty or failing | `escalated` |
+
+The thresholds are set per knowledge graph and calibrated on scored evaluation runs
+(`calibrate-sparql`). The shipped file `evaluation/sparql_agreement_policy.json` comes from
+qwen3.8:27b, glm-4.7-flash and qwen3-coder:30b:
+
+| KG | 3/3 agree | 2/3 | 1/3 | none | policy |
+|---|---|---|---|---|---|
+| wikidata (QALD, with entity linking) | 30% of questions, 0.72 correct | 22%, 0.43 | 25%, 0.26 | 24%, 0.00 | decided ≥ 3, review ≥ 2 |
+| golem (with schema) | 53%, 0.54 | 20%, 0.31 | 16%, 0.16 | 12%, 0.00 | never decided, review ≥ 2 |
+
+On GOLEM all three models often miss the benchmark's fixed answer format in the same way, so
+even full agreement only reaches review. The thresholds hold only for the models they were
+calibrated on: the ensemble warns if the configured models differ.
+
+The models get the same prompts as in the evaluation: few-shot examples by word overlap,
+Wikidata label-search candidates and the GOLEM schema. Prompting lives in
+`n4c_decision_broker/text2sparql.py`, which `tools/eval` also loads.
+
+```python
+from n4c_decision_broker import SparqlEnsemble, WikidataLinker
+from n4c_decision_broker.sparql import load_examples, load_policy_file
+
+ens = SparqlEnsemble(
+    models=["qwen3.8:27b", "glm-4.7-flash:latest", "qwen3-coder:30b"],
+    policies=load_policy_file("evaluation/sparql_agreement_policy.json"),
+    examples=load_examples(["datasets/normalized/qald10.jsonl", "datasets/normalized/golem.jsonl"]),
+    linker=WikidataLinker(user_agent="my-app/0.1 (mailto:you@institution)"),  # Wikidata needs contact info
+)
+d = ens.answer("Wer hat Solaris gedreht?", kg="wikidata", language="de")
+d.status, d.votes, d.sparql, d.result      # plus d.candidates: every model's query, hash, rows, error
+```
+
+```bash
+n4c-decision-broker sparql --kg golem --question "How many chapters does Two Hearts Divided have?" \
+    --sparql-policy evaluation/sparql_agreement_policy.json --examples datasets/normalized/golem.jsonl
+n4c-decision-broker calibrate-sparql --models "qwen3.8:27b glm-4.7-flash:latest qwen3-coder:30b" \
+    --scores evaluation/eval-linked-2026-12-08/item_scores.jsonl \
+    --scores evaluation/eval-schema-2026-12-08/item_scores.jsonl --out evaluation/sparql_agreement_policy.json
+```
+
+Every answer is written to the audit log (`"type": "sparql"`), including all candidate queries.
 
 ## Docker
 

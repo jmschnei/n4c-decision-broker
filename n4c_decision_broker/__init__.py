@@ -21,10 +21,24 @@ from n4c_decision_broker.fallback import EscalationBackend, HoldBackend, LLMFall
 from n4c_decision_broker.cache import DecisionCache
 from n4c_decision_broker.audit import AuditLog
 from n4c_decision_broker.broker import ModelBroker
+from n4c_decision_broker.sparql import (
+    AgreementPolicy,
+    KnowledgeGraph,
+    SparqlDecision,
+    SparqlEnsemble,
+    WikidataLinker,
+    calibrate_agreement,
+)
 
 __version__ = "0.1.0"
 
 __all__ = [
+    "AgreementPolicy",
+    "KnowledgeGraph",
+    "SparqlDecision",
+    "SparqlEnsemble",
+    "WikidataLinker",
+    "calibrate_agreement",
     "AnswerResult",
     "AuditLog",
     "BrokerRequest",

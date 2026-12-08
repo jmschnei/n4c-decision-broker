@@ -1,0 +1,217 @@
+"""Governed text-to-SPARQL (n4c_decision_broker.sparql): voting, thresholds, calibration (offline)."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from n4c_decision_broker import text2sparql as t2s
+from n4c_decision_broker.audit import AuditLog
+from n4c_decision_broker.sparql import (
+    AgreementPolicy,
+    KnowledgeGraph,
+    SparqlEnsemble,
+    WikidataLinker,
+    calibrate_agreement,
+    vote,
+)
+
+KG = {"golem": KnowledgeGraph("golem", "http://kg.invalid/sparql", "golem", schema=True),
+      "wikidata": KnowledgeGraph("wikidata", "http://wd.invalid/sparql", "qald10", link_wikidata=True)}
+
+
+def bindings(*values):
+    return {"head": {"vars": ["x"]}, "results": {"bindings": [{"x": {"type": "literal", "value": v}} for v in values]}}
+
+
+def fake(replies: dict, answers: dict):
+    """replies: model -> query text; answers: query -> SPARQL JSON (or an Exception to raise)."""
+    seen = []
+
+    def generate(model, messages):
+        seen.append(messages)
+        return f"```sparql\n{replies[model]}\n```"
+
+    def execute(kg, query):
+        a = answers[query]
+        if isinstance(a, Exception):
+            raise a
+        return a
+    return generate, execute, seen
+
+
+def ensemble(replies, answers, policy=None, **kw):
+    gen, ex, seen = fake(replies, answers)
+    ens = SparqlEnsemble(models=list(replies), kgs=KG, policies={"golem": policy} if policy else None,
+                         generate=gen, execute=ex, **kw)
+    return ens, seen
+
+
+def test_vote_counts_only_useful_results_and_breaks_ties_by_rank():
+    assert vote({"a": "h1", "b": "h2", "c": "h2"}, ["a", "b", "c"]) == ("b", 2)
+    assert vote({"a": "h1", "b": "h2"}, ["a", "b"]) == ("a", 1)  # tie -> better ranked
+    assert vote({"a": "empty", "b": "bool:False", "c": None}, ["a", "b", "c"]) == (None, 0)
+
+
+def test_policy_statuses():
+    p = AgreementPolicy(decided_min_votes=3, review_min_votes=2)
+    assert [p.status(v).value for v in (3, 2, 1, 0)] == ["decided", "review", "escalated", "escalated"]
+    with pytest.raises(ValueError):
+        AgreementPolicy(decided_min_votes=1, review_min_votes=2)
+
+
+def test_all_agree_is_decided_and_returns_the_best_ranked_query(tmp_path):
+    # same answer, different queries and row order: the result hash ignores the order
+    replies = {"m1": "SELECT ?x WHERE { A }", "m2": "SELECT ?x WHERE { B }", "m3": "SELECT ?x WHERE { C }"}
+    answers = {"SELECT ?x WHERE { A }": bindings("1", "2"), "SELECT ?x WHERE { B }": bindings("2", "1"),
+               "SELECT ?x WHERE { C }": bindings("1", "2")}
+    policy = AgreementPolicy(decided_min_votes=3, review_min_votes=2, models=["m2", "m1", "m3"])
+    ens, _ = ensemble(replies, answers, policy, audit=AuditLog(tmp_path / "a.jsonl"))
+    d = ens.answer("Who wrote X?", kg="golem")
+    assert d.status.value == "decided" and d.votes == 3 and d.agreement == 1.0
+    assert d.model == "m2" and d.sparql == "SELECT ?x WHERE { B }"   # policy ranking decides the tie
+    assert len(d.result["results"]["bindings"]) == 2
+    entry = json.loads((tmp_path / "a.jsonl").read_text())
+    assert entry["type"] == "sparql" and entry["status"] == "decided" and len(entry["candidates"]) == 3
+
+
+def test_partial_agreement_failures_and_empty_results():
+    replies = {"m1": "Q1", "m2": "Q2", "m3": "Q3"}
+    answers = {"Q1": bindings("a"), "Q2": bindings("a"), "Q3": RuntimeError("HTTP 500")}
+    ens, _ = ensemble(replies, answers, AgreementPolicy(decided_min_votes=3, review_min_votes=2))
+    d = ens.answer("q", kg="golem")
+    assert d.status.value == "review" and d.votes == 2
+    assert next(c for c in d.candidates if c.model == "m3").error.startswith("RuntimeError")
+
+    answers = {"Q1": bindings(), "Q2": {"boolean": False}, "Q3": bindings("b")}
+    ens, _ = ensemble(replies, answers, AgreementPolicy(decided_min_votes=3, review_min_votes=2))
+    d = ens.answer("q", kg="golem")
+    assert d.status.value == "escalated" and d.votes == 1 and d.model == "m3"
+
+    answers = {"Q1": bindings(), "Q2": bindings(), "Q3": bindings()}
+    ens, _ = ensemble(replies, answers)
+    d = ens.answer("q", kg="golem")
+    assert d.status.value == "escalated" and d.votes == 0 and d.model is None and d.result is None
+
+
+def test_golem_never_decided_with_calibrated_policy():
+    replies = {"m1": "Q", "m2": "Q", "m3": "Q"}
+    ens, _ = ensemble(replies, {"Q": bindings("a")}, AgreementPolicy(decided_min_votes=4, review_min_votes=2))
+    assert ens.answer("q", kg="golem").status.value == "review"
+
+
+def test_answer_rows_are_truncated_but_votes_use_the_full_result():
+    replies = {"m1": "Q", "m2": "Q"}
+    ens, _ = ensemble(replies, {"Q": bindings(*[str(i) for i in range(50)])}, max_answer_rows=10)
+    d = ens.answer("q", kg="golem")
+    assert d.truncated and len(d.result["results"]["bindings"]) == 10
+    assert all(c.rows == 50 for c in d.candidates)
+
+
+def test_prompt_matches_the_evaluation_builder():
+    examples = [{"id": "g1", "source": "golem", "language": "en", "group": "t1",
+                 "question": "Who wrote Two Hearts?", "sparql": "SELECT ?a WHERE { ?s golem:author ?a }"}]
+    ens, seen = ensemble({"m1": "Q"}, {"Q": bindings("a")}, examples=examples)
+    ens.answer("Who wrote Surprise?", kg="golem")
+    msgs = seen[0]
+    assert "golem:contentWarning" in msgs[0]["content"]               # GOLEM schema
+    assert msgs[1]["content"] == "Who wrote Two Hearts?"              # few-shot example
+    assert msgs[-1]["content"] == "Who wrote Surprise?"
+    row = {"id": "__query__", "source": "golem", "language": "en", "group": None,
+           "question": "Who wrote Surprise?", "sparql": ""}
+    assert msgs == t2s.build_messages(row, examples, None, True)
+
+
+def test_wikidata_candidates_are_linked_for_question_and_shots():
+    httpx = pytest.importorskip("httpx")
+
+    def handler(req):
+        q = req.url.params["search"]
+        hits = {"Solaris": [{"id": "Q1", "label": "Solaris", "description": "film"}],
+                "Stalker": [{"id": "Q2", "label": "Stalker", "description": "film"}]}.get(q, [])
+        return httpx.Response(200, json={"search": hits if req.url.params["type"] == "item" else []})
+    linker = WikidataLinker("test (mailto:t@example.org)", interval=0, transport=httpx.MockTransport(handler))
+    examples = [{"id": "e1", "source": "qald10", "language": "en", "group": "g", "question": "Who directed Stalker?",
+                 "sparql": "SELECT ?d WHERE { wd:Q2 wdt:P57 ?d }"}]
+    ens, seen = ensemble({"m1": "Q"}, {"Q": bindings("a")}, examples=examples, linker=linker)
+    ens.answer("Who directed Solaris?", kg="wikidata")
+    msgs = seen[0]
+    assert "Common Wikidata IDs" in msgs[0]["content"]
+    assert "wd:Q2 = Stalker" in msgs[1]["content"] and "wd:Q1 = Solaris" in msgs[-1]["content"]
+
+
+def test_unknown_kg_is_rejected():
+    ens, _ = ensemble({"m1": "Q"}, {"Q": bindings("a")})
+    with pytest.raises(ValueError):
+        ens.answer("q", kg="dbpedia")
+
+
+def _rec(qid, model, source, h, ok):
+    return {"id": qid, "model": model, "source": source, "exec_hash": h, "exec_match": ok}
+
+
+def test_calibration_thresholds_and_ranking():
+    models = ["a", "b", "c"]
+    recs = []
+    for i in range(20):   # all agree, 90% right
+        recs += [_rec(f"q{i}", m, "qald10", "h", i < 18) for m in models]
+    for i in range(20):   # two agree, 40% right
+        recs += [_rec(f"r{i}", "a", "qald9plus", "h", i < 8), _rec(f"r{i}", "b", "qald9plus", "h", i < 8),
+                 _rec(f"r{i}", "c", "qald9plus", "x", False)]
+    for i in range(20):   # nobody agrees, the winner (best ranked) is right 10% of the time
+        recs += [_rec(f"s{i}", "a", "qald10", "u", i < 2), _rec(f"s{i}", "b", "qald10", "v", False),
+                 _rec(f"s{i}", "c", "qald10", "w", False)]
+    recs += [_rec("x", "a", "golem", "h", None), _rec("x", "b", "golem", "h", True)]  # not executable / incomplete
+    pol = calibrate_agreement(recs, models)
+    assert set(pol) == {"wikidata"}                     # qald10 + qald9plus pooled, golem item skipped
+    p = pol["wikidata"]
+    assert (p.decided_min_votes, p.review_min_votes) == (3, 2)
+    assert p.models[0] == "a"
+    assert [r["votes"] for r in p.table] == [3, 2, 1]
+    # too few questions at a level -> it does not qualify
+    assert calibrate_agreement(recs, models, min_n=25)["wikidata"].decided_min_votes == 4
+
+
+def test_result_hash_matches_the_evaluation_scorer():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "eval"))
+    score = pytest.importorskip("score")
+    res = {"head": {"vars": ["a", "b"]}, "results": {"bindings": [
+        {"a": {"value": "1"}, "b": {"value": "x"}}, {"a": {"value": "2"}}]}}
+    assert t2s.result_hash(t2s.result_rows(res)) == score.result_signals(score.normalize_results(res))["exec_hash"]
+    assert t2s.result_hash(t2s.result_rows({"boolean": True})) == "bool:True"
+
+
+def test_cli_calibrate_sparql(tmp_path, capsys):
+    from n4c_decision_broker.cli import main
+
+    scores = tmp_path / "s.jsonl"
+    scores.write_text("".join(json.dumps(_rec(f"q{i}", m, "golem", "h", i < 5)) + "\n"
+                              for i in range(12) for m in ("a", "b")))
+    out = tmp_path / "policy.json"
+    assert main(["calibrate-sparql", "--scores", str(scores), "--models", "a b", "--out", str(out)]) == 0
+    from n4c_decision_broker.sparql import load_policy_file
+    p = load_policy_file(out)["golem"]
+    assert (p.decided_min_votes, p.review_min_votes) == (3, 2)   # 5/12 right: review, never decided
+
+
+def test_server_sparql_endpoint(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from n4c_decision_broker import ModelBroker
+    from n4c_decision_broker.server import create_app
+    from n4c_decision_broker.testing import FakeJev
+
+    ens, _ = ensemble({"m1": "Q", "m2": "Q"}, {"Q": bindings("a")})
+    client = TestClient(create_app(ModelBroker(client=FakeJev(seed="s")), sparql=ens))
+    r = client.post("/v1/broker/sparql", json={"question": "q", "kg": "golem"})
+    assert r.status_code == 200 and r.json()["status"] == "decided" and r.json()["votes"] == 2
+    assert client.post("/v1/broker/sparql", json={"question": "q", "kg": "nope"}).status_code == 422
+    assert client.get("/v1/broker/metrics").json()["sparql"]["calls"] == 1
+
+
+def test_policy_calibrated_on_other_models_warns():
+    gen, ex, _ = fake({"m1": "Q"}, {"Q": bindings("a")})
+    with pytest.warns(UserWarning, match="calibrated on"):
+        SparqlEnsemble(models=["m1"], kgs=KG, generate=gen, execute=ex,
+                       policies={"golem": AgreementPolicy(models=["m1", "m2", "m3"])})

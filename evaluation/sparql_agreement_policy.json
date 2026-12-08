@@ -1,0 +1,83 @@
+{
+  "scores": [
+    "evaluation/eval-linked-2026-12-08/item_scores.jsonl",
+    "evaluation/eval-schema-2026-12-08/item_scores.jsonl"
+  ],
+  "targets": {
+    "auto_accuracy": 0.7,
+    "review_accuracy": 0.3,
+    "min_n": 10
+  },
+  "kgs": {
+    "golem": {
+      "decided_min_votes": 4,
+      "review_min_votes": 2,
+      "models": [
+        "qwen3-coder:30b",
+        "qwen3.8:27b",
+        "glm-4.7-flash:latest"
+      ],
+      "table": [
+        {
+          "votes": 3,
+          "n": 104,
+          "share": 0.525,
+          "accuracy": 0.538
+        },
+        {
+          "votes": 2,
+          "n": 39,
+          "share": 0.197,
+          "accuracy": 0.308
+        },
+        {
+          "votes": 1,
+          "n": 32,
+          "share": 0.162,
+          "accuracy": 0.156
+        },
+        {
+          "votes": 0,
+          "n": 23,
+          "share": 0.116,
+          "accuracy": 0.0
+        }
+      ]
+    },
+    "wikidata": {
+      "decided_min_votes": 3,
+      "review_min_votes": 2,
+      "models": [
+        "qwen3.8:27b",
+        "glm-4.7-flash:latest",
+        "qwen3-coder:30b"
+      ],
+      "table": [
+        {
+          "votes": 3,
+          "n": 54,
+          "share": 0.295,
+          "accuracy": 0.722
+        },
+        {
+          "votes": 2,
+          "n": 40,
+          "share": 0.219,
+          "accuracy": 0.425
+        },
+        {
+          "votes": 1,
+          "n": 46,
+          "share": 0.251,
+          "accuracy": 0.261
+        },
+        {
+          "votes": 0,
+          "n": 43,
+          "share": 0.235,
+          "accuracy": 0.0
+        }
+      ]
+    }
+  }
+}
