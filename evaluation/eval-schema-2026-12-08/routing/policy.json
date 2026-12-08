@@ -1,0 +1,38 @@
+{
+  "per-source": {
+    "golem|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.441,
+        "qwen3-coder:30b": 0.412,
+        "glm-4.7-flash:latest": 0.353
+      }
+    },
+    "golem|es": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.441,
+        "qwen3-coder:30b": 0.412,
+        "glm-4.7-flash:latest": 0.353
+      }
+    }
+  },
+  "source+lang": {
+    "golem|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.4,
+        "qwen3-coder:30b": 0.35,
+        "glm-4.7-flash:latest": 0.25
+      }
+    },
+    "golem|es": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.492,
+        "qwen3-coder:30b": 0.487,
+        "glm-4.7-flash:latest": 0.479
+      }
+    }
+  }
+}

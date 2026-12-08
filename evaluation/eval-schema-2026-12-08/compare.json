@@ -1,0 +1,353 @@
+{
+  "pairs": 600,
+  "rows": [
+    {
+      "group": "glm-4.7-flash:latest",
+      "n": 199,
+      "base": 0.196,
+      "new": 0.322,
+      "diff": 0.126,
+      "ci": [
+        0.075,
+        0.181
+      ],
+      "fixed": 28,
+      "broken": 3,
+      "iri_recall": [
+        0.431,
+        0.636
+      ],
+      "empty": [
+        97,
+        35
+      ],
+      "exec_error": [
+        13,
+        6
+      ],
+      "latency_p50": [
+        1.82,
+        2.2
+      ]
+    },
+    {
+      "group": "glm-4.7-flash:latest | language=en",
+      "n": 101,
+      "base": 0.188,
+      "new": 0.248,
+      "diff": 0.059,
+      "ci": [
+        -0.01,
+        0.129
+      ],
+      "fixed": 9,
+      "broken": 3,
+      "iri_recall": [
+        0.419,
+        0.629
+      ],
+      "empty": [
+        54,
+        18
+      ],
+      "exec_error": [
+        5,
+        6
+      ],
+      "latency_p50": [
+        1.81,
+        2.26
+      ]
+    },
+    {
+      "group": "glm-4.7-flash:latest | language=es",
+      "n": 98,
+      "base": 0.204,
+      "new": 0.398,
+      "diff": 0.194,
+      "ci": [
+        0.122,
+        0.276
+      ],
+      "fixed": 19,
+      "broken": 0,
+      "iri_recall": [
+        0.443,
+        0.643
+      ],
+      "empty": [
+        43,
+        17
+      ],
+      "exec_error": [
+        8,
+        0
+      ],
+      "latency_p50": [
+        1.83,
+        2.16
+      ]
+    },
+    {
+      "group": "glm-4.7-flash:latest | source=golem",
+      "n": 199,
+      "base": 0.196,
+      "new": 0.322,
+      "diff": 0.126,
+      "ci": [
+        0.075,
+        0.181
+      ],
+      "fixed": 28,
+      "broken": 3,
+      "iri_recall": [
+        0.431,
+        0.636
+      ],
+      "empty": [
+        97,
+        35
+      ],
+      "exec_error": [
+        13,
+        6
+      ],
+      "latency_p50": [
+        1.82,
+        2.2
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b",
+      "n": 199,
+      "base": 0.211,
+      "new": 0.362,
+      "diff": 0.151,
+      "ci": [
+        0.101,
+        0.201
+      ],
+      "fixed": 30,
+      "broken": 0,
+      "iri_recall": [
+        0.461,
+        0.634
+      ],
+      "empty": [
+        77,
+        34
+      ],
+      "exec_error": [
+        1,
+        1
+      ],
+      "latency_p50": [
+        2.18,
+        2.57
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b | language=en",
+      "n": 101,
+      "base": 0.158,
+      "new": 0.307,
+      "diff": 0.149,
+      "ci": [
+        0.079,
+        0.218
+      ],
+      "fixed": 15,
+      "broken": 0,
+      "iri_recall": [
+        0.436,
+        0.628
+      ],
+      "empty": [
+        44,
+        19
+      ],
+      "exec_error": [
+        1,
+        0
+      ],
+      "latency_p50": [
+        2.18,
+        2.66
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b | language=es",
+      "n": 98,
+      "base": 0.265,
+      "new": 0.418,
+      "diff": 0.153,
+      "ci": [
+        0.082,
+        0.224
+      ],
+      "fixed": 15,
+      "broken": 0,
+      "iri_recall": [
+        0.487,
+        0.641
+      ],
+      "empty": [
+        33,
+        15
+      ],
+      "exec_error": [
+        0,
+        1
+      ],
+      "latency_p50": [
+        2.18,
+        2.53
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b | source=golem",
+      "n": 199,
+      "base": 0.211,
+      "new": 0.362,
+      "diff": 0.151,
+      "ci": [
+        0.101,
+        0.201
+      ],
+      "fixed": 30,
+      "broken": 0,
+      "iri_recall": [
+        0.461,
+        0.634
+      ],
+      "empty": [
+        77,
+        34
+      ],
+      "exec_error": [
+        1,
+        1
+      ],
+      "latency_p50": [
+        2.18,
+        2.57
+      ]
+    },
+    {
+      "group": "qwen3.8:27b",
+      "n": 199,
+      "base": 0.206,
+      "new": 0.342,
+      "diff": 0.136,
+      "ci": [
+        0.085,
+        0.191
+      ],
+      "fixed": 30,
+      "broken": 3,
+      "iri_recall": [
+        0.449,
+        0.632
+      ],
+      "empty": [
+        79,
+        29
+      ],
+      "exec_error": [
+        0,
+        0
+      ],
+      "latency_p50": [
+        4.14,
+        52.13
+      ]
+    },
+    {
+      "group": "qwen3.8:27b | language=en",
+      "n": 101,
+      "base": 0.168,
+      "new": 0.287,
+      "diff": 0.119,
+      "ci": [
+        0.05,
+        0.188
+      ],
+      "fixed": 13,
+      "broken": 1,
+      "iri_recall": [
+        0.434,
+        0.618
+      ],
+      "empty": [
+        43,
+        13
+      ],
+      "exec_error": [
+        0,
+        0
+      ],
+      "latency_p50": [
+        4.16,
+        52.83
+      ]
+    },
+    {
+      "group": "qwen3.8:27b | language=es",
+      "n": 98,
+      "base": 0.245,
+      "new": 0.398,
+      "diff": 0.153,
+      "ci": [
+        0.071,
+        0.235
+      ],
+      "fixed": 17,
+      "broken": 2,
+      "iri_recall": [
+        0.465,
+        0.646
+      ],
+      "empty": [
+        36,
+        16
+      ],
+      "exec_error": [
+        0,
+        0
+      ],
+      "latency_p50": [
+        4.12,
+        51.55
+      ]
+    },
+    {
+      "group": "qwen3.8:27b | source=golem",
+      "n": 199,
+      "base": 0.206,
+      "new": 0.342,
+      "diff": 0.136,
+      "ci": [
+        0.085,
+        0.191
+      ],
+      "fixed": 30,
+      "broken": 3,
+      "iri_recall": [
+        0.449,
+        0.632
+      ],
+      "empty": [
+        79,
+        29
+      ],
+      "exec_error": [
+        0,
+        0
+      ],
+      "latency_p50": [
+        4.14,
+        52.13
+      ]
+    }
+  ]
+}

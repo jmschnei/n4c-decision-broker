@@ -225,6 +225,18 @@ prompt. They were read from the endpoint, not from the gold queries:
 bash slurm/submit.sh --run-name eval-schema --sources golem --schema --execute
 ```
 
+Result (`evaluation/eval-schema-2026-12-08/`, 199 GOLEM questions per model): execution
+accuracy goes from 0.20–0.21 to 0.32–0.36 for all three models (qwen3-coder:30b +0.15
+[+0.10, +0.20], 30 fixed / 0 broken), in Spanish as much as in English. Empty results drop
+by more than half, at about +0.4 s latency. qwen3-coder:30b is the best GOLEM model (0.36,
+2.6 s median). The remaining ceiling is GOLEM's answer format. "What is X about?"
+questions (32% of the sample) expect six fixed columns (series, collection, warning, romantic
+category, keywords, summary) and no model matches that format in any run. Without those
+questions, accuracy with the schema is 0.47–0.53. For the same reason, voting adds nothing
+on GOLEM (+0.005 [−0.03, +0.04]; oracle 0.39), and agreement between all three models is a
+weaker confidence signal than on QALD (0.54 vs 0.72). The decided/review thresholds should
+therefore be calibrated per source.
+
 ### Pyxis/Enroot clusters: build the image once
 
 Ollama is installed **into a container image** instead of the setup step:
