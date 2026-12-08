@@ -30,75 +30,13 @@ import httpx  # noqa: E402
 
 API = "https://www.wikidata.org/w/api.php"
 WIKIDATA_SOURCES = ("qald10", "qald9plus")
-STOP = set("""
-a an the of in on at to for from by with and or not no is are was were be been being do does did has have had
-who whom whose what which when where why how many much me give list show tell name all any some there this that
-these those it its his her their my your our as than more most less least also into about after before between
-during over under up down out off again then once can could would should will shall may might must
-der die das den dem des ein eine einer eines einem einen und oder nicht kein keine ist sind war waren wird werden
-wurde wurden hat haben hatte hatten wer wen wem wessen was welche welcher welches welchen wann wo wie viele viel
-gib zeige nenne liste alle es sie er im in am an auf aus bei mit nach von vor zu zum zur über unter durch für
-gegen um als auch noch ob dass seit bis wieviele sich gibt
-el la los las un una unos unas y o no es son fue fueron era eran ha han había quién quiénes qué cuál cuáles
-cuándo dónde cómo cuántos cuántas cuánto dame muestra nombra lista todos todas de del en con por para sin sobre
-entre desde hasta al se su sus que como más menos hay está están
-""".split())
-TOKEN = re.compile(r"[\w'’-]+", re.UNICODE)
+import generate  # noqa: E402  (loads the broker's stdlib-only text2sparql module)
 
-
-def spans(question: str, max_len: int = 4, lang: str = "en") -> list[str]:
-    """Search strings: runs of content words and their sub-spans, longest first. German genitive
-    nouns also get a variant without -s/-es ("Harzgebirges" -> "Harzgebirge"): labels are nominative."""
-    toks = [re.sub(r"['’]s?$", "", t) for t in TOKEN.findall(question)]  # Aristotle's -> Aristotle
-    toks = [t for t in toks if t]
-    runs, cur = [], []
-    for t in toks:
-        if (t.lower() in STOP and not (t.isupper() and len(t) > 1)) or t.isdigit():  # "UN" is not "un"
-            if cur:
-                runs.append(cur)
-            cur = []
-        else:
-            cur.append(t)
-    if cur:
-        runs.append(cur)
-    out = titles(question, lang)  # quoted and Title Case names keep their inner stopwords
-    for run in runs:
-        for n in range(min(max_len, len(run)), 0, -1):
-            for i in range(len(run) - n + 1):
-                s = " ".join(run[i:i + n])
-                if (len(s) > 2 or s.isupper()) and s not in out:  # UN, EU: acronyms are kept
-                    out.append(s)
-                if (lang == "de" and n == 1 and len(s) > 5 and s[0].isupper() and s.endswith("s")
-                        and not s.endswith(("is", "us", "ss", "os", "as"))):
-                    base = s[:-1]
-                    if base not in out:
-                        out.append(base)
-    return sorted(out, key=lambda x: -len(x.split()))  # stable: longest spans first
-
-
-TITLE_GLUE = {"of", "the", "in", "and", "a", "on", "for", "von", "der", "die", "das", "des", "und", "im",
-              "de", "del", "la", "el", "los", "las", "y", "en"}
-
-
-def titles(question: str, lang: str = "en") -> list[str]:
-    """Names that contain stopwords: "quoted text" and Title Case runs glued by of/the/de...
-    (not in German, where every noun is capitalized)."""
-    out = [m.strip() for m in re.findall(r"[\"“„«‚']([^\"“”„«»‘’']{3,80})[\"”“»‘’']", question)]
-    toks = TOKEN.findall(question) if lang != "de" else []
-    i = 0
-    while i < len(toks):
-        if toks[i][:1].isupper() and i > 0:  # sentence-initial word is capitalized anyway
-            j = i + 1
-            while j < len(toks) and (toks[j][:1].isupper() or
-                                     (toks[j].lower() in TITLE_GLUE and j + 1 < len(toks) and toks[j + 1][:1].isupper())):
-                j += 1
-            if j - i >= 3 and any(t.lower() in TITLE_GLUE for t in toks[i:j]):
-                start = i - 1 if toks[i - 1].lower() == "the" else i
-                out.append(" ".join(toks[start:j]))
-            i = j
-        else:
-            i += 1
-    return [re.sub(r"['’]s$", "", t) for t in dict.fromkeys(out)]
+# Spans, title detection and the junk filter live in n4c_decision_broker/text2sparql.py,
+# shared with the broker's live linker.
+t2s = generate.t2s
+STOP, TOKEN, TITLE_GLUE, JUNK = t2s.STOP, t2s.TOKEN, t2s.TITLE_GLUE, t2s.JUNK
+spans, titles, is_junk = t2s.spans, t2s.titles, t2s.is_junk
 
 
 class Searcher:
@@ -147,31 +85,9 @@ class Searcher:
         return hits
 
 
-# Search hits that are never what a question means: scholarly articles, disambiguation/list pages
-# and sentence-like labels (wbsearchentities matches title prefixes).
-JUNK = re.compile(r"(?i)scholarly article|scientific article|wissenschaftlicher artikel|art[ií]culo cient[ií]fico|"
-                  r"wikimedia|begriffskl[aä]rung|desambiguaci[oó]n|disambiguation")
-
-
-def is_junk(h: dict) -> bool:
-    label = h.get("label") or ""
-    return bool(JUNK.search(h.get("description") or "")) or len(label.split()) > 6 or label.endswith("?")
-
-
 def link(row: dict, s: Searcher, max_entities: int = 12, max_props: int = 8) -> dict:
-    lang = row["language"] if row["language"] in ("en", "de", "es") else "en"
-    ents, props = {}, {}
-    for span in spans(row["question"], lang=lang):
-        for rank, h in enumerate(x for x in s.search(span, lang, "item", 3) if not is_junk(x)):
-            ents.setdefault(h["id"], {**h, "mention": span, "_score": (len(span.split()), -rank)})
-        if len(span.split()) <= 2:  # relations are short phrases ("born", "population")
-            for rank, h in enumerate(s.search(span, lang, "property", 2)):
-                props.setdefault(h["id"], {**h, "mention": span, "_score": (len(span.split()), -rank)})
-
-    def top(d, k):
-        best = sorted(d.values(), key=lambda h: (-h["_score"][0], -h["_score"][1], h["id"]))[:k]
-        return [{k2: v for k2, v in h.items() if k2 != "_score"} for h in best]
-    return {"id": row["id"], "entities": top(ents, max_entities), "properties": top(props, max_props)}
+    return {"id": row["id"], **t2s.link_candidates(row["question"], row["language"], s.search,
+                                                   max_entities, max_props)}
 
 
 def gold_ids(sparql: str) -> tuple[set[str], set[str]]:
@@ -192,7 +108,6 @@ def main() -> int:
     if not args.offline and "@" not in args.user_agent and "http" not in args.user_agent:
         ap.error("Wikidata needs contact info in the User-Agent: --user-agent or N4C_EVAL_USER_AGENT="
                  "'n4c-eval/0.1 (mailto:you@institution)'")
-    import generate  # ShotPool: link exactly the examples the prompts will use
 
     keep = set(args.sources.split(","))
     sample = [json.loads(l) for l in (args.data / "eval_sample.jsonl").read_text(encoding="utf-8").splitlines() if l]

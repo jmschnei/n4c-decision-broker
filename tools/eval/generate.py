@@ -26,152 +26,26 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # tools/ (explicit: run with -I)
 import httpx  # noqa: E402
 
-SOURCES_NOTE = {
-    "spider4sparql": "Write the query for a small knowledge graph from the Spider benchmark "
-                     "(prefix ':' is the graph's default namespace).",
-    "golem": "The knowledge graph is GOLEM, metadata about fan fiction stories "
-             "(prefixes golem:, gc:, dc:).",
-    "qald10": "The knowledge graph is Wikidata (entities wd:Q..., properties wdt:P...).",
-    "qald9plus": "The knowledge graph is Wikidata (entities wd:Q..., properties wdt:P...).",
-}
-# GOLEM schema shown with --schema, read from the endpoint (predicate counts, one story's
-# triples, value counts of the categorical predicates; 2026-12), not from the gold queries.
-GOLEM_SCHEMA = """GOLEM schema. Every story is a node ?story with these predicates (prefix golem: <https://golemlab.eu/graph/>):
-- golem:title, golem:summary: plain strings (match titles exactly, e.g. ?story golem:title "Two Hearts Divided")
-- golem:fandom: plain string, e.g. "Harry Potter - J. K. Rowling" (golem:category usually repeats it)
-- golem:author: author id string, e.g. "A000030202"
-- golem:characters: one value per character, e.g. "Draco Malfoy"; golem:socialRelationships: pairings, e.g. "Draco Malfoy/Harry Potter"
-- golem:keyword (and golem:genre): one value per tag, e.g. "Fluff and Angst", "Happy Ending"
-- golem:romanticCategory: "M/M", "F/M", "Gen", "F/F", "Multi", "Other"
-- golem:contentWarning: "No Archive Warnings Apply", "Creator Chose Not To Use Archive Warnings", "Graphic Depictions Of Violence", "Major Character Death", "Rape/Non-Con", "Underage"
-- golem:rating: "General Audiences", "Teen And Up Audiences", "Mature", "Explicit", "Not Rated"
-- golem:publicationStatus: "Completed", "In-Progress"
-- golem:series, golem:collections: plain strings ("None" when absent)
-- golem:numberOfWords, golem:numberOfChapters, golem:numberOfKudos, golem:numberOfComments, golem:story_id: integers
-- golem:datePublished, golem:dateModified: strings "YYYY-MM-DD" (use YEAR(xsd:dateTime(?date)) for years)
-- golem:language (e.g. "English"), golem:publisher ("archiveofourown.org"), golem:story_url
-Use only these predicates; there is no golem:description, golem:character or golem:collection."""
 
-# Generic Wikidata schema shown with --links (same for every question): classes and values that
-# questions imply without naming ("how many films", "female") and the most frequent properties.
-WIKIDATA_COMMON_ITEMS = [
-    ("Q5", "human"), ("Q6581097", "male"), ("Q6581072", "female"), ("Q6256", "country"),
-    ("Q3624078", "sovereign state"), ("Q515", "city"), ("Q11424", "film"), ("Q5398426", "television series"),
-    ("Q7725634", "literary work"), ("Q571", "book"), ("Q482994", "album"), ("Q7366", "song"),
-    ("Q215380", "musical group"), ("Q4830453", "business"), ("Q3918", "university"), ("Q7889", "video game"),
-]
-WIKIDATA_COMMON_PROPS = [
-    ("P31", "instance of"), ("P279", "subclass of"), ("P17", "country"),
-    ("P131", "located in the administrative territorial entity"), ("P30", "continent"), ("P36", "capital"),
-    ("P1082", "population"), ("P2046", "area"), ("P571", "inception"), ("P577", "publication date"),
-    ("P580", "start time"), ("P582", "end time"), ("P585", "point in time"), ("P569", "date of birth"),
-    ("P570", "date of death"), ("P19", "place of birth"), ("P20", "place of death"), ("P21", "sex or gender"),
-    ("P27", "country of citizenship"), ("P106", "occupation"), ("P39", "position held"), ("P26", "spouse"),
-    ("P40", "child"), ("P22", "father"), ("P25", "mother"), ("P3373", "sibling"), ("P69", "educated at"),
-    ("P108", "employer"), ("P463", "member of"), ("P102", "member of political party"), ("P166", "award received"),
-    ("P800", "notable work"), ("P50", "author"), ("P57", "director"), ("P161", "cast member"), ("P175", "performer"),
-    ("P86", "composer"), ("P123", "publisher"), ("P178", "developer"), ("P136", "genre"), ("P495", "country of origin"),
-    ("P364", "original language of film or TV show"), ("P407", "language of work or name"),
-    ("P1412", "languages spoken, written or signed"), ("P37", "official language"), ("P35", "head of state"),
-    ("P6", "head of government"), ("P112", "founded by"), ("P159", "headquarters location"), ("P2048", "height"),
-    ("P1066", "student of"), ("P361", "part of"), ("P527", "has part(s)"), ("P155", "follows"), ("P156", "followed by"),
-]
-WIKIDATA_COMMON = ("Common Wikidata IDs: " + ", ".join(f"wd:{i} {lab}" for i, lab in WIKIDATA_COMMON_ITEMS)
-                   + "; " + ", ".join(f"wdt:{i} {lab}" for i, lab in WIKIDATA_COMMON_PROPS)
-                   + " (qualifiers: p:/ps:/pq: with the same P ids).")
-SYSTEM = ("You translate natural-language questions into SPARQL 1.1 queries. "
-          "Answer with exactly one query inside a ```sparql code block and nothing else.")
-WORD = re.compile(r"\w+", re.UNICODE)
+def _load_text2sparql():
+    """n4c_decision_broker/text2sparql.py, loaded by path: it is stdlib-only, but importing the
+    package would need pydantic, which the eval container does not have."""
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "n4c_decision_broker" / "text2sparql.py"
+    spec = importlib.util.spec_from_file_location("n4c_text2sparql", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def compact_prefixes(sparql: str) -> str:
-    """Drop PREFIX declarations the query body never uses (keeps few-shot prompts short)."""
-    decl = re.compile(r"(?i)\bprefix\s+([\w-]*):\s*<[^>]*>")
-    body = decl.sub(" ", sparql)
-    kept = [m.group(0) for m in decl.finditer(sparql)
-            if re.search(r"(?<![\w-])" + re.escape(m.group(1)) + r":", body)]
-    return (" ".join(kept) + "\n" + " ".join(body.split())).strip()
-
-
-def words(text: str) -> set[str]:
-    return {w.lower() for w in WORD.findall(text)}
-
-
-class ShotPool:
-    """Few-shot candidates per source, retrieved by Jaccard overlap, excluding the item's group."""
-
-    def __init__(self, rows: list[dict]):
-        self.by_source: dict[str, list[tuple[set[str], dict]]] = defaultdict(list)
-        for r in rows:
-            self.by_source[r["source"]].append((words(r["question"]), r))
-
-    def shots(self, row: dict, k: int) -> list[dict]:
-        qw = words(row["question"])
-        own_sparql = compact_prefixes(row["sparql"])
-        # group = question id (QALD) or SPARQL skeleton (GOLEM): never reuse it, or the shot
-        # is a translation/instance of the answer. For Spider4SPARQL the group is the KG itself:
-        # same-KG shots are the only way to show the (unknown) schema, so only the item's own
-        # query is excluded.
-        exclude_group = row["source"] != "spider4sparql"
-        scored = []
-        for w, cand in self.by_source[row["source"]]:
-            if cand["id"] == row["id"] or cand["language"] != row["language"]:
-                continue
-            if exclude_group and cand["group"] == row["group"]:
-                continue
-            if compact_prefixes(cand["sparql"]) == own_sparql:
-                continue
-            union = len(qw | w) or 1
-            scored.append((len(qw & w) / union, cand["id"], cand))
-        scored.sort(key=lambda t: (-t[0], t[1]))  # deterministic
-        picked, seen_sparql = [], set()
-        for _, _, cand in scored:
-            key = compact_prefixes(cand["sparql"])
-            if key in seen_sparql:
-                continue
-            seen_sparql.add(key)
-            picked.append(cand)
-            if len(picked) == k:
-                break
-        return picked
-
-
-def link_context(link: dict | None) -> str:
-    """Wikidata candidates from tools/eval/link.py, as a short block before the question."""
-    if not link or not (link.get("entities") or link.get("properties")):
-        return ""
-    lines = ["Candidate Wikidata IDs from a label search (may be incomplete or wrong):"]
-    lines += [f"wd:{e['id']} = {e['label']}" + (f" ({e['description']})" if e.get("description") else "")
-              for e in link.get("entities", [])]
-    lines += [f"wdt:{p['id']} = {p['label']}" + (f" ({p['description']})" if p.get("description") else "")
-              for p in link.get("properties", [])]
-    return "\n".join(lines) + "\n\nQuestion: "
-
-
-def build_messages(row: dict, shots: list[dict], links: dict | None = None,
-                   schema: bool = False) -> list[dict]:
-    system = SYSTEM + " " + SOURCES_NOTE.get(row["source"], "")
-    if schema and row["source"] == "golem":
-        system += "\n" + GOLEM_SCHEMA
-    if links and row["source"] in ("qald10", "qald9plus"):
-        system += "\n" + WIKIDATA_COMMON
-    links = links or {}
-    msgs = [{"role": "system", "content": system}]
-    for s in shots:
-        msgs.append({"role": "user", "content": link_context(links.get(s["id"])) + s["question"]})
-        msgs.append({"role": "assistant", "content": "```sparql\n" + compact_prefixes(s["sparql"]) + "\n```"})
-    msgs.append({"role": "user", "content": link_context(links.get(row["id"])) + row["question"]})
-    return msgs
-
-
-def extract_sparql(text: str) -> str:
-    """Pull the query out of a model reply (fenced block, or from the first SPARQL keyword)."""
-    text = re.sub(r"<think>[\s\S]*?</think>", "", text or "")
-    m = re.search(r"```(?:sparql|sql|turtle)?\s*\n?([\s\S]*?)```", text, flags=re.I)
-    if m:
-        return m.group(1).strip()
-    m = re.search(r"(?is)\b(prefix|select|ask|construct|describe)\b[\s\S]*", text)
-    return m.group(0).strip() if m else text.strip()
+t2s = _load_text2sparql()
+# Prompting lives in the broker package so the broker prompts exactly as evaluated.
+SOURCES_NOTE, GOLEM_SCHEMA, SYSTEM = t2s.SOURCES_NOTE, t2s.GOLEM_SCHEMA, t2s.SYSTEM
+WIKIDATA_COMMON_ITEMS, WIKIDATA_COMMON_PROPS, WIKIDATA_COMMON = (
+    t2s.WIKIDATA_COMMON_ITEMS, t2s.WIKIDATA_COMMON_PROPS, t2s.WIKIDATA_COMMON)
+compact_prefixes, words, ShotPool = t2s.compact_prefixes, t2s.words, t2s.ShotPool
+link_context, build_messages, extract_sparql = t2s.link_context, t2s.build_messages, t2s.extract_sparql
 
 
 def call_model(client: httpx.Client, model: str, messages: list[dict], args) -> dict:
