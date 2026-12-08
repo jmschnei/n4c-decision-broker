@@ -3,7 +3,7 @@
 #
 #   bash slurm/submit.sh [--partition P] [--gres gpu:1] [--time HH:MM:SS] [--shards N]
 #                        [--max-parallel K] [--run-name NAME] [--models "m1 m2"] [--limit N]
-#                        [--execute] [--account A] [--dry-run] [--sources "qald10,qald9plus"] [--links]
+#                        [--execute] [--account A] [--dry-run] [--sources "qald10,qald9plus"] [--links] [--schema]
 #                        [--container-image IMG.sqsh] [--container-mounts "/ds:/ds:ro,..."]
 set -euo pipefail
 export N4C_ROOT="${N4C_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do
     --limit) export N4C_LIMIT=$2; shift 2 ;;  --execute) export N4C_EXECUTE=1; shift ;;
     --container-image) export N4C_CONTAINER_IMAGE=$2; shift 2 ;;
     --container-mounts) export N4C_CONTAINER_MOUNTS=$2; shift 2 ;;
-    --sources) export N4C_SOURCES=$2; shift 2 ;;  --links) export N4C_LINKS=1; shift ;;
+    --sources) export N4C_SOURCES=$2; shift 2 ;;  --links) export N4C_LINKS=1; shift ;;  --schema) export N4C_SCHEMA=1; shift ;;
     --dry-run) DRY=1; shift ;;
     -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     *) echo "unknown option $1"; exit 2 ;;

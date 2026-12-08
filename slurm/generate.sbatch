@@ -56,6 +56,7 @@ curl -fs -m 900 "http://$OLLAMA_HOST/api/chat" -d "{\"model\":\"$MODEL\",\"strea
 EXTRA=()
 [ -n "${N4C_LIMIT:-}" ] && EXTRA+=(--limit "$N4C_LIMIT")
 [ -n "${N4C_SOURCES:-}" ] && EXTRA+=(--sources "$N4C_SOURCES")
+[ "${N4C_SCHEMA:-0}" = 1 ] && EXTRA+=(--schema)  # GOLEM predicates/values in the prompt
 if [ "${N4C_LINKS:-0}" = 1 ]; then  # Wikidata candidates from tools/eval/link.py (run with internet)
   [ -f "$DATA_NORM/links.jsonl" ] || { echo "N4C_LINKS=1 but $DATA_NORM/links.jsonl is missing: run tools/eval/link.py"; exit 1; }
   EXTRA+=(--links "$DATA_NORM/links.jsonl")

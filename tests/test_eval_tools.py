@@ -375,3 +375,9 @@ def test_compare_pairs_only_items_executable_in_both_runs():
     assert row["n"] == 2 and row["base"] == 0.5 and row["new"] == 1.0
     assert (row["fixed"], row["broken"]) == (1, 0) and row["empty"] == [1, 0]
 
+
+def test_golem_schema_only_for_golem_and_only_with_flag():
+    golem = {"id": "g1", "source": "golem", "question": "Who wrote X?"}
+    qald = {"id": "q1", "source": "qald10", "question": "Who wrote X?"}
+    has = lambda row, flag: "golem:contentWarning" in generate.build_messages(row, [], None, flag)[0]["content"]
+    assert has(golem, True) and not has(golem, False) and not has(qald, True)

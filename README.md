@@ -216,6 +216,15 @@ about 80%. QALD execution accuracy goes from 0.10–0.12 to 0.30–0.34 for all 
 models adds +0.04 [+0.005, +0.08] (0.38). When all three return the same non-empty result
 (30% of questions), that answer is correct 72% of the time.
 
+Schema context for GOLEM. Without it, models invent predicates (`golem:description`,
+`golem:character`). `generate.py --schema` (`submit.sh --schema`) adds the GOLEM predicates
+and the values of its categorical ones (rating, content warning, status, ...) to the system
+prompt. They were read from the endpoint, not from the gold queries:
+
+```bash
+bash slurm/submit.sh --run-name eval-schema --sources golem --schema --execute
+```
+
 ### Pyxis/Enroot clusters: build the image once
 
 Ollama is installed **into a container image** instead of the setup step:

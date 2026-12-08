@@ -34,6 +34,24 @@ SOURCES_NOTE = {
     "qald10": "The knowledge graph is Wikidata (entities wd:Q..., properties wdt:P...).",
     "qald9plus": "The knowledge graph is Wikidata (entities wd:Q..., properties wdt:P...).",
 }
+# GOLEM schema shown with --schema, read from the endpoint (predicate counts, one story's
+# triples, value counts of the categorical predicates; 2026-12), not from the gold queries.
+GOLEM_SCHEMA = """GOLEM schema. Every story is a node ?story with these predicates (prefix golem: <https://golemlab.eu/graph/>):
+- golem:title, golem:summary: plain strings (match titles exactly, e.g. ?story golem:title "Two Hearts Divided")
+- golem:fandom: plain string, e.g. "Harry Potter - J. K. Rowling" (golem:category usually repeats it)
+- golem:author: author id string, e.g. "A000030202"
+- golem:characters: one value per character, e.g. "Draco Malfoy"; golem:socialRelationships: pairings, e.g. "Draco Malfoy/Harry Potter"
+- golem:keyword (and golem:genre): one value per tag, e.g. "Fluff and Angst", "Happy Ending"
+- golem:romanticCategory: "M/M", "F/M", "Gen", "F/F", "Multi", "Other"
+- golem:contentWarning: "No Archive Warnings Apply", "Creator Chose Not To Use Archive Warnings", "Graphic Depictions Of Violence", "Major Character Death", "Rape/Non-Con", "Underage"
+- golem:rating: "General Audiences", "Teen And Up Audiences", "Mature", "Explicit", "Not Rated"
+- golem:publicationStatus: "Completed", "In-Progress"
+- golem:series, golem:collections: plain strings ("None" when absent)
+- golem:numberOfWords, golem:numberOfChapters, golem:numberOfKudos, golem:numberOfComments, golem:story_id: integers
+- golem:datePublished, golem:dateModified: strings "YYYY-MM-DD" (use YEAR(xsd:dateTime(?date)) for years)
+- golem:language (e.g. "English"), golem:publisher ("archiveofourown.org"), golem:story_url
+Use only these predicates; there is no golem:description, golem:character or golem:collection."""
+
 # Generic Wikidata schema shown with --links (same for every question): classes and values that
 # questions imply without naming ("how many films", "female") and the most frequent properties.
 WIKIDATA_COMMON_ITEMS = [
@@ -130,8 +148,11 @@ def link_context(link: dict | None) -> str:
     return "\n".join(lines) + "\n\nQuestion: "
 
 
-def build_messages(row: dict, shots: list[dict], links: dict | None = None) -> list[dict]:
+def build_messages(row: dict, shots: list[dict], links: dict | None = None,
+                   schema: bool = False) -> list[dict]:
     system = SYSTEM + " " + SOURCES_NOTE.get(row["source"], "")
+    if schema and row["source"] == "golem":
+        system += "\n" + GOLEM_SCHEMA
     if links and row["source"] in ("qald10", "qald9plus"):
         system += "\n" + WIKIDATA_COMMON
     links = links or {}
@@ -198,6 +219,7 @@ def main() -> int:
     ap.add_argument("--num-ctx", type=int, default=8192)
     ap.add_argument("--timeout", type=float, default=600.0)
     ap.add_argument("--links", type=Path, help="links.jsonl from tools/eval/link.py: Wikidata candidates in the prompt")
+    ap.add_argument("--schema", action="store_true", help="GOLEM: list its predicates and values in the prompt")
     ap.add_argument("--sources", help="comma separated subset, e.g. qald10,qald9plus (default: all)")
     args = ap.parse_args()
     links = {}
@@ -243,14 +265,14 @@ def main() -> int:
     (args.out / f"{safe}.meta.json").write_text(json.dumps({
         "model": args.model, "digest": digest, "think": args.think, "shots": args.shots,
         "max_tokens": args.max_tokens, "num_ctx": args.num_ctx, "temperature": 0, "seed": 0,
-        "links": args.links.name if args.links else None, "sources": args.sources,
+        "links": args.links.name if args.links else None, "schema": args.schema, "sources": args.sources,
     }, indent=2), encoding="utf-8")
 
     lock, counter, started = threading.Lock(), [0], time.time()
 
     def work(row: dict) -> None:
         shots = pool.shots(row, args.shots)
-        res = call_model(client, args.model, build_messages(row, shots, links), args)
+        res = call_model(client, args.model, build_messages(row, shots, links, args.schema), args)
         rec = {"id": row["id"], "model": args.model, "shot_ids": [s["id"] for s in shots],
                "sparql_generated": extract_sparql(res["raw"]), **res}
         with lock:
