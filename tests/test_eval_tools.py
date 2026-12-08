@@ -306,3 +306,57 @@ def test_agreement_table_groups_by_votes_for_the_winner():
     rows = {r["agree"]: r for r in route.agreement_table(t, ["a", "b"])["rows"]}
     assert rows[2]["accuracy"] == 1.0 and rows[1]["accuracy"] == 0.0 and rows[0]["n"] == 1
     assert rows[0]["coverage_at_least"] == 1.0
+
+
+def test_link_spans_skip_stopwords_longest_first():
+    link = pytest.importorskip("link")
+    s = link.spans("Who is the mayor of New York City?")
+    assert s[0] == "New York City" and "mayor" in s and "the" not in s and "Who" not in s
+    assert link.spans("Liegt ein Teil des Harzgebirges im Landkreis Nordhausen?", lang="de")[0] == "Landkreis Nordhausen"
+    assert link.gold_ids("SELECT ?x { wd:Q60 wdt:P6 ?x . ?x p:P39 ?s }") == ({"Q60"}, {"P6", "P39"})
+
+
+def test_link_uses_only_the_question_and_caches(tmp_path):
+    httpx = pytest.importorskip("httpx")
+    link = pytest.importorskip("link")
+    seen = []
+
+    def handler(req):
+        seen.append(dict(req.url.params))
+        q, kind = req.url.params["search"], req.url.params["type"]
+        hits = [{"id": "Q60", "label": "New York City", "description": "city"}] if (kind, q) == ("item", "New York City") \
+            else [{"id": "P6", "label": "head of government"}] if (kind, q) == ("property", "mayor") else []
+        return httpx.Response(200, json={"search": hits})
+    s = link.Searcher(tmp_path / "c.jsonl", "test")
+    s.http = httpx.Client(transport=httpx.MockTransport(handler))
+    row = {"id": "q1", "language": "en", "question": "Who is the mayor of New York City?", "sparql": "wd:Q999"}
+    out = link.link(row, s)
+    assert out["entities"][0]["id"] == "Q60" and out["properties"][0]["id"] == "P6"
+    assert all("Q999" not in json.dumps(p) for p in seen)          # gold never sent
+    n = len(seen)
+    s2 = link.Searcher(tmp_path / "c.jsonl", "test")
+    s2.http = httpx.Client(transport=httpx.MockTransport(handler))
+    assert link.link(row, s2) == out and len(seen) == n             # all from the cache
+
+
+def test_prompt_carries_link_candidates_for_shots_and_question():
+    links = {"q": {"entities": [{"id": "Q60", "label": "New York City", "description": "city"}],
+                   "properties": [{"id": "P6", "label": "head of government", "description": ""}]},
+             "s": {"entities": [{"id": "Q90", "label": "Paris", "description": ""}], "properties": []}}
+    row = {"id": "q", "source": "qald10", "question": "Who is the mayor of NYC?"}
+    shot = {"id": "s", "question": "Mayor of Paris?", "sparql": "SELECT ?m { wd:Q90 wdt:P6 ?m }"}
+    msgs = generate.build_messages(row, [shot], links)
+    assert "wd:Q90 = Paris" in msgs[1]["content"] and msgs[1]["content"].endswith("Question: Mayor of Paris?")
+    assert "wd:Q60 = New York City (city)" in msgs[-1]["content"] and "wdt:P6 = head of government" in msgs[-1]["content"]
+    assert generate.build_messages(row, [shot])[-1]["content"] == row["question"]  # unchanged without links
+
+
+def test_link_titles_acronyms_and_possessives():
+    link = pytest.importorskip("link")
+    assert link.spans("How many literary works besides The Picture of Dorian Gray did its author write?")[0] \
+        == "The Picture of Dorian Gray"
+    assert link.spans('Wieviele Filme orientieren sich am "Ghost in the Shell"-Manga?', lang="de")[0] == "Ghost in the Shell"
+    assert "UN" in link.spans("How many countries have never been members of the UN?")
+    assert "Aristotle" in link.spans("Who was a student of Aristotle's?")
+    assert link.is_junk({"label": "Foo", "description": "scholarly article published in 2001"})
+    assert not link.is_junk({"label": "Harz", "description": "mountain range in Germany"})

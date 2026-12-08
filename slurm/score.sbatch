@@ -32,6 +32,7 @@ else
   echo "NOTE: Spider4SPARQL scored offline only (needs $DATA_RAW/spider4sparql_kg and pyoxigraph)"
 fi
 [ -n "${N4C_QALD_ENDPOINT:-}" ] && EXTRA+=(--qald-endpoint "$N4C_QALD_ENDPOINT")
+[ -n "${N4C_SOURCES:-}" ] && EXTRA+=(--sources "$N4C_SOURCES")
 "$PY" -I "$N4C_ROOT/tools/eval/score.py" \
   --data "$DATA_NORM" --gen "$RESULTS/generation" --out "$RESULTS/scores" ${EXTRA[@]+"${EXTRA[@]}"}
 echo "== scores in $RESULTS/scores (summary.md, summary.json, item_scores.jsonl)"

@@ -34,6 +34,33 @@ SOURCES_NOTE = {
     "qald10": "The knowledge graph is Wikidata (entities wd:Q..., properties wdt:P...).",
     "qald9plus": "The knowledge graph is Wikidata (entities wd:Q..., properties wdt:P...).",
 }
+# Generic Wikidata schema shown with --links (same for every question): classes and values that
+# questions imply without naming ("how many films", "female") and the most frequent properties.
+WIKIDATA_COMMON_ITEMS = [
+    ("Q5", "human"), ("Q6581097", "male"), ("Q6581072", "female"), ("Q6256", "country"),
+    ("Q3624078", "sovereign state"), ("Q515", "city"), ("Q11424", "film"), ("Q5398426", "television series"),
+    ("Q7725634", "literary work"), ("Q571", "book"), ("Q482994", "album"), ("Q7366", "song"),
+    ("Q215380", "musical group"), ("Q4830453", "business"), ("Q3918", "university"), ("Q7889", "video game"),
+]
+WIKIDATA_COMMON_PROPS = [
+    ("P31", "instance of"), ("P279", "subclass of"), ("P17", "country"),
+    ("P131", "located in the administrative territorial entity"), ("P30", "continent"), ("P36", "capital"),
+    ("P1082", "population"), ("P2046", "area"), ("P571", "inception"), ("P577", "publication date"),
+    ("P580", "start time"), ("P582", "end time"), ("P585", "point in time"), ("P569", "date of birth"),
+    ("P570", "date of death"), ("P19", "place of birth"), ("P20", "place of death"), ("P21", "sex or gender"),
+    ("P27", "country of citizenship"), ("P106", "occupation"), ("P39", "position held"), ("P26", "spouse"),
+    ("P40", "child"), ("P22", "father"), ("P25", "mother"), ("P3373", "sibling"), ("P69", "educated at"),
+    ("P108", "employer"), ("P463", "member of"), ("P102", "member of political party"), ("P166", "award received"),
+    ("P800", "notable work"), ("P50", "author"), ("P57", "director"), ("P161", "cast member"), ("P175", "performer"),
+    ("P86", "composer"), ("P123", "publisher"), ("P178", "developer"), ("P136", "genre"), ("P495", "country of origin"),
+    ("P364", "original language of film or TV show"), ("P407", "language of work or name"),
+    ("P1412", "languages spoken, written or signed"), ("P37", "official language"), ("P35", "head of state"),
+    ("P6", "head of government"), ("P112", "founded by"), ("P159", "headquarters location"), ("P2048", "height"),
+    ("P1066", "student of"), ("P361", "part of"), ("P527", "has part(s)"), ("P155", "follows"), ("P156", "followed by"),
+]
+WIKIDATA_COMMON = ("Common Wikidata IDs: " + ", ".join(f"wd:{i} {lab}" for i, lab in WIKIDATA_COMMON_ITEMS)
+                   + "; " + ", ".join(f"wdt:{i} {lab}" for i, lab in WIKIDATA_COMMON_PROPS)
+                   + " (qualifiers: p:/ps:/pq: with the same P ids).")
 SYSTEM = ("You translate natural-language questions into SPARQL 1.1 queries. "
           "Answer with exactly one query inside a ```sparql code block and nothing else.")
 WORD = re.compile(r"\w+", re.UNICODE)
@@ -91,12 +118,28 @@ class ShotPool:
         return picked
 
 
-def build_messages(row: dict, shots: list[dict]) -> list[dict]:
-    msgs = [{"role": "system", "content": SYSTEM + " " + SOURCES_NOTE.get(row["source"], "")}]
+def link_context(link: dict | None) -> str:
+    """Wikidata candidates from tools/eval/link.py, as a short block before the question."""
+    if not link or not (link.get("entities") or link.get("properties")):
+        return ""
+    lines = ["Candidate Wikidata IDs from a label search (may be incomplete or wrong):"]
+    lines += [f"wd:{e['id']} = {e['label']}" + (f" ({e['description']})" if e.get("description") else "")
+              for e in link.get("entities", [])]
+    lines += [f"wdt:{p['id']} = {p['label']}" + (f" ({p['description']})" if p.get("description") else "")
+              for p in link.get("properties", [])]
+    return "\n".join(lines) + "\n\nQuestion: "
+
+
+def build_messages(row: dict, shots: list[dict], links: dict | None = None) -> list[dict]:
+    system = SYSTEM + " " + SOURCES_NOTE.get(row["source"], "")
+    if links and row["source"] in ("qald10", "qald9plus"):
+        system += "\n" + WIKIDATA_COMMON
+    links = links or {}
+    msgs = [{"role": "system", "content": system}]
     for s in shots:
-        msgs.append({"role": "user", "content": s["question"]})
+        msgs.append({"role": "user", "content": link_context(links.get(s["id"])) + s["question"]})
         msgs.append({"role": "assistant", "content": "```sparql\n" + compact_prefixes(s["sparql"]) + "\n```"})
-    msgs.append({"role": "user", "content": row["question"]})
+    msgs.append({"role": "user", "content": link_context(links.get(row["id"])) + row["question"]})
     return msgs
 
 
@@ -154,10 +197,21 @@ def main() -> int:
     ap.add_argument("--max-tokens", type=int, default=1024)
     ap.add_argument("--num-ctx", type=int, default=8192)
     ap.add_argument("--timeout", type=float, default=600.0)
+    ap.add_argument("--links", type=Path, help="links.jsonl from tools/eval/link.py: Wikidata candidates in the prompt")
+    ap.add_argument("--sources", help="comma separated subset, e.g. qald10,qald9plus (default: all)")
     args = ap.parse_args()
+    links = {}
+    if args.links:
+        for line in args.links.read_text(encoding="utf-8").splitlines():
+            if line:
+                d = json.loads(line)
+                links[d["id"]] = d
 
     sample = [json.loads(l) for l in (args.data / "eval_sample.jsonl").read_text(encoding="utf-8").splitlines() if l]
     random.Random(0).shuffle(sample)  # fixed order: balanced shards, mixed sources under --limit
+    if args.sources:
+        keep = set(args.sources.split(","))
+        sample = [r for r in sample if r["source"] in keep]
     pool_rows = []
     for src in sorted({r["source"] for r in sample}):
         pool_rows += [json.loads(l) for l in (args.data / f"{src}.jsonl").read_text(encoding="utf-8").splitlines() if l]
@@ -189,13 +243,14 @@ def main() -> int:
     (args.out / f"{safe}.meta.json").write_text(json.dumps({
         "model": args.model, "digest": digest, "think": args.think, "shots": args.shots,
         "max_tokens": args.max_tokens, "num_ctx": args.num_ctx, "temperature": 0, "seed": 0,
+        "links": args.links.name if args.links else None, "sources": args.sources,
     }, indent=2), encoding="utf-8")
 
     lock, counter, started = threading.Lock(), [0], time.time()
 
     def work(row: dict) -> None:
         shots = pool.shots(row, args.shots)
-        res = call_model(client, args.model, build_messages(row, shots), args)
+        res = call_model(client, args.model, build_messages(row, shots, links), args)
         rec = {"id": row["id"], "model": args.model, "shot_ids": [s["id"] for s in shots],
                "sparql_generated": extract_sparql(res["raw"]), **res}
         with lock:
