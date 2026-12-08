@@ -1,0 +1,70 @@
+{
+  "per-source": {
+    "qald10|de": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.269,
+        "qwen3-coder:30b": 0.267,
+        "glm-4.7-flash:latest": 0.212
+      }
+    },
+    "qald10|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.269,
+        "qwen3-coder:30b": 0.267,
+        "glm-4.7-flash:latest": 0.212
+      }
+    },
+    "qald9plus|de": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.458,
+        "glm-4.7-flash:latest": 0.455,
+        "qwen3-coder:30b": 0.417
+      }
+    },
+    "qald9plus|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.458,
+        "glm-4.7-flash:latest": 0.455,
+        "qwen3-coder:30b": 0.417
+      }
+    }
+  },
+  "source+lang": {
+    "qald10|de": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.21,
+        "qwen3-coder:30b": 0.21,
+        "glm-4.7-flash:latest": 0.173
+      }
+    },
+    "qald10|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.334,
+        "qwen3-coder:30b": 0.333,
+        "glm-4.7-flash:latest": 0.242
+      }
+    },
+    "qald9plus|de": {
+      "model": "glm-4.7-flash:latest",
+      "p": {
+        "glm-4.7-flash:latest": 0.46,
+        "qwen3-coder:30b": 0.454,
+        "qwen3.8:27b": 0.429
+      }
+    },
+    "qald9plus|en": {
+      "model": "qwen3.8:27b",
+      "p": {
+        "qwen3.8:27b": 0.511,
+        "glm-4.7-flash:latest": 0.472,
+        "qwen3-coder:30b": 0.388
+      }
+    }
+  }
+}

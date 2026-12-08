@@ -195,6 +195,27 @@ on the returned results, and the oracle, with a latency penalty (`--lam`) and pa
 CIs against the best single model. `--predictions` scores an external router (e.g. the broker's
 own recommendations). Result for eval-2026-12-04: `evaluation/eval-2026-12-04/routing/`.
 
+Entity linking for QALD (Wikidata). Models rarely know Wikidata IDs by heart, so `link.py`
+searches Wikidata labels for spans of each question (and of the few-shot examples) and
+`generate.py --links` lists the candidates in the prompt, plus a short table of common
+IDs. Gold queries are read only to report candidate recall. Run it once with internet, copy
+`links.jsonl` to the cluster, then submit:
+
+```bash
+export N4C_EVAL_USER_AGENT='n4c-eval/0.1 (mailto:you@institution)'
+python3 -I tools/eval/link.py --data datasets/normalized      # -> links.jsonl (+ search cache)
+bash slurm/submit.sh --run-name eval-linked --sources "qald10,qald9plus" --links --execute
+python3 -I tools/eval/compare.py --base evaluation/eval-2026-12-04/item_scores.jsonl \
+    --new evaluation/eval-linked-2026-12-08/item_scores.jsonl --out results/compare.md
+```
+
+Result (`evaluation/eval-linked-2026-12-08/`, about 185 executable QALD questions per model):
+the right entity is among the candidates for 70% of questions and the right property for
+about 80%. QALD execution accuracy goes from 0.10–0.12 to 0.30–0.34 for all three models
+(qwen3.8:27b +0.24 [+0.17, +0.30]), in German as much as in English. Voting across the three
+models adds +0.04 [+0.005, +0.08] (0.38). When all three return the same non-empty result
+(30% of questions), that answer is correct 72% of the time.
+
 ### Pyxis/Enroot clusters: build the image once
 
 Ollama is installed **into a container image** instead of the setup step:

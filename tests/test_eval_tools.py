@@ -360,3 +360,18 @@ def test_link_titles_acronyms_and_possessives():
     assert "Aristotle" in link.spans("Who was a student of Aristotle's?")
     assert link.is_junk({"label": "Foo", "description": "scholarly article published in 2001"})
     assert not link.is_junk({"label": "Harz", "description": "mountain range in Germany"})
+
+
+def test_compare_pairs_only_items_executable_in_both_runs():
+    compare = pytest.importorskip("compare")
+
+    def r(i, model, m, h="x"):
+        return {"id": i, "model": model, "source": "qald10", "language": "en",
+                "exec_match": m, "exec_hash": h, "latency_s": 1.0, "iri_recall": 0.5}
+
+    base = {(x["id"], x["model"]): x for x in [r("a", "m", False, "empty"), r("b", "m", True), r("c", "m", None)]}
+    new = {(x["id"], x["model"]): x for x in [r("a", "m", True), r("b", "m", True), r("c", "m", True), r("d", "m", True)]}
+    row = next(x for x in compare.compare(base, new)["rows"] if x["group"] == "m")
+    assert row["n"] == 2 and row["base"] == 0.5 and row["new"] == 1.0
+    assert (row["fixed"], row["broken"]) == (1, 0) and row["empty"] == [1, 0]
+

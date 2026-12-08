@@ -1,0 +1,440 @@
+{
+  "pairs": 600,
+  "rows": [
+    {
+      "group": "glm-4.7-flash:latest",
+      "n": 182,
+      "base": 0.121,
+      "new": 0.324,
+      "diff": 0.203,
+      "ci": [
+        0.137,
+        0.269
+      ],
+      "fixed": 41,
+      "broken": 4,
+      "iri_recall": [
+        0.364,
+        0.595
+      ],
+      "empty": [
+        104,
+        72
+      ],
+      "exec_error": [
+        19,
+        6
+      ],
+      "latency_p50": [
+        2.45,
+        5.94
+      ]
+    },
+    {
+      "group": "glm-4.7-flash:latest | language=de",
+      "n": 90,
+      "base": 0.144,
+      "new": 0.322,
+      "diff": 0.178,
+      "ci": [
+        0.1,
+        0.267
+      ],
+      "fixed": 17,
+      "broken": 1,
+      "iri_recall": [
+        0.37,
+        0.589
+      ],
+      "empty": [
+        51,
+        37
+      ],
+      "exec_error": [
+        10,
+        2
+      ],
+      "latency_p50": [
+        2.45,
+        6.39
+      ]
+    },
+    {
+      "group": "glm-4.7-flash:latest | language=en",
+      "n": 92,
+      "base": 0.098,
+      "new": 0.326,
+      "diff": 0.228,
+      "ci": [
+        0.13,
+        0.326
+      ],
+      "fixed": 24,
+      "broken": 3,
+      "iri_recall": [
+        0.358,
+        0.602
+      ],
+      "empty": [
+        53,
+        35
+      ],
+      "exec_error": [
+        9,
+        4
+      ],
+      "latency_p50": [
+        2.39,
+        5.52
+      ]
+    },
+    {
+      "group": "glm-4.7-flash:latest | source=qald10",
+      "n": 93,
+      "base": 0.086,
+      "new": 0.204,
+      "diff": 0.118,
+      "ci": [
+        0.054,
+        0.194
+      ],
+      "fixed": 12,
+      "broken": 1,
+      "iri_recall": [
+        0.292,
+        0.513
+      ],
+      "empty": [
+        51,
+        44
+      ],
+      "exec_error": [
+        12,
+        2
+      ],
+      "latency_p50": [
+        3.04,
+        7.1
+      ]
+    },
+    {
+      "group": "glm-4.7-flash:latest | source=qald9plus",
+      "n": 89,
+      "base": 0.157,
+      "new": 0.449,
+      "diff": 0.292,
+      "ci": [
+        0.18,
+        0.404
+      ],
+      "fixed": 29,
+      "broken": 3,
+      "iri_recall": [
+        0.436,
+        0.678
+      ],
+      "empty": [
+        53,
+        28
+      ],
+      "exec_error": [
+        7,
+        4
+      ],
+      "latency_p50": [
+        2.09,
+        5.1
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b",
+      "n": 184,
+      "base": 0.114,
+      "new": 0.304,
+      "diff": 0.19,
+      "ci": [
+        0.125,
+        0.261
+      ],
+      "fixed": 40,
+      "broken": 5,
+      "iri_recall": [
+        0.406,
+        0.594
+      ],
+      "empty": [
+        106,
+        69
+      ],
+      "exec_error": [
+        12,
+        9
+      ],
+      "latency_p50": [
+        3.08,
+        7.1
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b | language=de",
+      "n": 91,
+      "base": 0.11,
+      "new": 0.297,
+      "diff": 0.187,
+      "ci": [
+        0.099,
+        0.286
+      ],
+      "fixed": 20,
+      "broken": 3,
+      "iri_recall": [
+        0.405,
+        0.566
+      ],
+      "empty": [
+        53,
+        34
+      ],
+      "exec_error": [
+        7,
+        5
+      ],
+      "latency_p50": [
+        3.04,
+        7.27
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b | language=en",
+      "n": 93,
+      "base": 0.118,
+      "new": 0.312,
+      "diff": 0.194,
+      "ci": [
+        0.108,
+        0.29
+      ],
+      "fixed": 20,
+      "broken": 2,
+      "iri_recall": [
+        0.406,
+        0.624
+      ],
+      "empty": [
+        53,
+        35
+      ],
+      "exec_error": [
+        5,
+        4
+      ],
+      "latency_p50": [
+        3.14,
+        6.96
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b | source=qald10",
+      "n": 93,
+      "base": 0.108,
+      "new": 0.237,
+      "diff": 0.129,
+      "ci": [
+        0.043,
+        0.204
+      ],
+      "fixed": 14,
+      "broken": 2,
+      "iri_recall": [
+        0.331,
+        0.539
+      ],
+      "empty": [
+        50,
+        41
+      ],
+      "exec_error": [
+        7,
+        3
+      ],
+      "latency_p50": [
+        3.5,
+        7.8
+      ]
+    },
+    {
+      "group": "qwen3-coder:30b | source=qald9plus",
+      "n": 91,
+      "base": 0.121,
+      "new": 0.374,
+      "diff": 0.253,
+      "ci": [
+        0.154,
+        0.363
+      ],
+      "fixed": 26,
+      "broken": 3,
+      "iri_recall": [
+        0.48,
+        0.65
+      ],
+      "empty": [
+        56,
+        28
+      ],
+      "exec_error": [
+        5,
+        6
+      ],
+      "latency_p50": [
+        2.75,
+        6.37
+      ]
+    },
+    {
+      "group": "qwen3.8:27b",
+      "n": 185,
+      "base": 0.103,
+      "new": 0.341,
+      "diff": 0.238,
+      "ci": [
+        0.173,
+        0.303
+      ],
+      "fixed": 47,
+      "broken": 3,
+      "iri_recall": [
+        0.38,
+        0.663
+      ],
+      "empty": [
+        113,
+        60
+      ],
+      "exec_error": [
+        11,
+        5
+      ],
+      "latency_p50": [
+        5.94,
+        106.88
+      ]
+    },
+    {
+      "group": "qwen3.8:27b | language=de",
+      "n": 91,
+      "base": 0.088,
+      "new": 0.319,
+      "diff": 0.231,
+      "ci": [
+        0.143,
+        0.319
+      ],
+      "fixed": 22,
+      "broken": 1,
+      "iri_recall": [
+        0.386,
+        0.647
+      ],
+      "empty": [
+        56,
+        29
+      ],
+      "exec_error": [
+        4,
+        1
+      ],
+      "latency_p50": [
+        5.74,
+        109.23
+      ]
+    },
+    {
+      "group": "qwen3.8:27b | language=en",
+      "n": 94,
+      "base": 0.117,
+      "new": 0.362,
+      "diff": 0.245,
+      "ci": [
+        0.149,
+        0.34
+      ],
+      "fixed": 25,
+      "broken": 2,
+      "iri_recall": [
+        0.374,
+        0.68
+      ],
+      "empty": [
+        57,
+        31
+      ],
+      "exec_error": [
+        7,
+        4
+      ],
+      "latency_p50": [
+        6.0,
+        105.95
+      ]
+    },
+    {
+      "group": "qwen3.8:27b | source=qald10",
+      "n": 94,
+      "base": 0.106,
+      "new": 0.277,
+      "diff": 0.17,
+      "ci": [
+        0.096,
+        0.255
+      ],
+      "fixed": 16,
+      "broken": 0,
+      "iri_recall": [
+        0.315,
+        0.625
+      ],
+      "empty": [
+        56,
+        34
+      ],
+      "exec_error": [
+        8,
+        3
+      ],
+      "latency_p50": [
+        6.83,
+        124.22
+      ]
+    },
+    {
+      "group": "qwen3.8:27b | source=qald9plus",
+      "n": 91,
+      "base": 0.099,
+      "new": 0.407,
+      "diff": 0.308,
+      "ci": [
+        0.198,
+        0.418
+      ],
+      "fixed": 31,
+      "broken": 3,
+      "iri_recall": [
+        0.446,
+        0.701
+      ],
+      "empty": [
+        57,
+        26
+      ],
+      "exec_error": [
+        3,
+        2
+      ],
+      "latency_p50": [
+        5.37,
+        96.58
+      ]
+    }
+  ]
+}
