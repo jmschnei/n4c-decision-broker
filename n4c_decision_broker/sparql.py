@@ -50,6 +50,7 @@ __all__ = [
     "load_examples",
     "load_policy_file",
     "default_kgs",
+    "run_batch",
     "vote",
 ]
 
@@ -384,10 +385,18 @@ class SparqlEnsemble:
         return r.json()
 
     # -- prompting ----------------------------------------------------------
-    def messages(self, question: str, kg: KnowledgeGraph, language: str) -> list[dict]:
-        """The exact chat the models see (same builder as tools/eval/generate.py)."""
+    def messages(self, question: str, kg: KnowledgeGraph, language: str,
+                 item: Optional[dict] = None) -> list[dict]:
+        """The exact chat the models see (same builder as tools/eval/generate.py).
+
+        ``item`` is for validation on a dataset: the question's own row (id, source, group,
+        sparql), so few-shot retrieval excludes it, its translations and its template exactly as
+        the evaluation did. A live question has no row, so nothing is excluded."""
         row = {"id": "__query__", "source": kg.profile, "language": language, "group": None,
                "question": question, "sparql": ""}
+        if item is not None:
+            row.update(id=item["id"], source=item.get("source") or kg.profile,
+                       group=item.get("group"), sparql=item.get("sparql") or "")
         shots = self.pool.shots(row, self.shots) if self.shots else []
         links = None
         if kg.link_wikidata and self.linker is not None:
@@ -419,7 +428,7 @@ class SparqlEnsemble:
 
     # -- public --------------------------------------------------------------
     def answer(self, question: str, kg: str, language: str = "en",
-               request_id: Optional[str] = None) -> SparqlDecision:
+               request_id: Optional[str] = None, item: Optional[dict] = None) -> SparqlDecision:
         if kg not in self.kgs:
             raise ValueError(f"unknown knowledge graph {kg!r} (known: {sorted(self.kgs)})")
         graph = self.kgs[kg]
@@ -429,7 +438,7 @@ class SparqlEnsemble:
                  [m for m in self.models if m not in policy.models]
         request_id = request_id or uuid.uuid4().hex
         started = time.perf_counter()
-        msgs = self.messages(question, graph, language)
+        msgs = self.messages(question, graph, language, item)
         results: dict[str, dict] = {}
         with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
             cands = list(pool.map(lambda m: self._candidate(m, msgs, graph, results), ranked))
@@ -454,6 +463,7 @@ class SparqlEnsemble:
         if self.audit is not None:
             self.audit.record({
                 "type": "sparql", "request_id": request_id, "kg": kg, "language": language,
+                **({"item_id": item["id"]} if item is not None else {}),
                 "question": question, "status": decision.status.value, "votes": votes,
                 "n_models": decision.n_models, "model": winner, "sparql": decision.sparql,
                 "latency_ms": decision.latency_ms,
@@ -472,3 +482,65 @@ class SparqlEnsemble:
         for c in (self._http, self._llm, self.linker):
             if c is not None:
                 c.close()
+
+
+# --------------------------------------------------------------------------- batch validation
+def kg_for_row(row: dict) -> str:
+    """Broker KG of a dataset row: its source mapped through SOURCE_KG, else its ``kg``."""
+    if row.get("source"):
+        return SOURCE_KG.get(row["source"], row["source"])
+    return row["kg"]
+
+
+def run_batch(ens: SparqlEnsemble, rows: list[dict], out: Union[str, Path], workers: int = 1,
+              log: Callable[[str], None] = print) -> dict:
+    """Answer every row through the ensemble and append one JSON line per row to ``out``.
+
+    Rows are dataset rows (id, question, language, source or kg; group/sparql optional). Rows
+    with a ``source`` are passed as ``item``, so few-shot retrieval excludes them as in the
+    evaluation. Resumable: ids already in ``out`` (without an error) are skipped. The answer
+    rows are not stored (re-run the winning query to get them): the file stays small.
+    """
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    done = set()
+    if out.exists():
+        for line in out.read_text(encoding="utf-8").splitlines():
+            try:
+                d = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # cut off by a killed run
+            if not d.get("error"):
+                done.add(d["id"])
+    todo = [r for r in rows if r["id"] not in done]
+    log(f"sparql-batch: {len(rows)} rows, {len(done)} done, {len(todo)} to run -> {out}")
+    lock, counts, started = threading.Lock(), defaultdict(int), time.time()
+
+    def work(row: dict) -> None:
+        rec: dict[str, Any] = {"id": row["id"], "source": row.get("source"), "language": row.get("language", "en")}
+        try:
+            kg = kg_for_row(row)
+            d = ens.answer(row["question"], kg=kg, language=rec["language"], request_id=row["id"],
+                           item=row if row.get("source") else None)
+            rec.update(d.model_dump(mode="json", exclude={"result", "policy"}))
+            rec["policy"] = {"decided_min_votes": d.policy.decided_min_votes,
+                             "review_min_votes": d.policy.review_min_votes}
+        except WikidataError:
+            raise  # misconfigured User-Agent: every other row would fail the same way
+        except Exception as exc:  # noqa: BLE001 - recorded, retried on the next run
+            rec["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        with lock:
+            with out.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            counts["error" if rec.get("error") else rec["status"]] += 1
+            n = sum(counts.values())
+            if n % 10 == 0 or n == len(todo):
+                log(f"  {n}/{len(todo)}  {time.time() - started:.0f}s  {dict(counts)}")
+
+    pool = ThreadPoolExecutor(max_workers=max(1, workers))
+    try:
+        for f in [pool.submit(work, r) for r in todo]:
+            f.result()  # re-raises WikidataError
+    finally:
+        pool.shutdown(cancel_futures=True)
+    return dict(counts)

@@ -183,6 +183,36 @@ n4c-decision-broker calibrate-sparql --models "qwen3.8:27b glm-4.7-flash:latest 
 
 Every answer is written to the audit log (`"type": "sparql"`), including all candidate queries.
 
+### Validating the broker on held-out questions
+
+The thresholds were calibrated on the evaluation sample, so their accuracy must be checked on
+questions outside it. One Slurm job runs the whole pipeline:
+
+1. `tools/eval/heldout.py` picks questions that are not in `eval_sample.jsonl`. The default is
+   150 GOLEM, 100 QALD-10 and 100 QALD-9-plus. For QALD it also skips every language version
+   of a sampled question. All GOLEM templates appear in the sample, so the GOLEM questions are
+   new instances of known templates.
+2. `n4c-decision-broker sparql-batch` answers the questions through `SparqlEnsemble`, with all
+   three models loaded in one Ollama server. Each question's own dataset row is passed to
+   `answer(item=...)`, so few-shot retrieval excludes it as in the evaluation. The run is
+   resumable.
+3. `tools/eval/score_broker.py` scores every answer with score.py's `exec_match`. It writes
+   `report.md` with the accuracy per status and per agreement level, next to the accuracy the
+   calibration predicted, plus each model alone, the vote, the oracle and the latency. Its
+   `item_scores.jsonl` uses score.py's format, so `calibrate-sparql`, `route.py` and
+   `compare.py` also accept it.
+
+```bash
+export N4C_EVAL_USER_AGENT='n4c-broker/0.1 (mailto:you@institution)'
+bash slurm/submit_broker.sh --partition P --limit 3       # smoke test: 3 questions per source
+bash slurm/submit_broker.sh --partition P                 # full run (resumes the smoke test)
+# -> $N4C_WORK/results/broker/scores/report.md
+```
+
+The node needs internet (the GOLEM and Wikidata endpoints, and Wikidata search) and enough GPU
+memory for the three models at once, about 60 GB: one 80 GB GPU or `--gres gpu:2`. The job
+installs pydantic into `$N4C_WORK/pylib_broker` if the image lacks it.
+
 ## Docker
 
 ```bash

@@ -243,6 +243,22 @@ def cmd_sparql(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sparql_batch(args: argparse.Namespace) -> int:
+    from n4c_decision_broker.sparql import run_batch
+
+    rows = [json.loads(line) for line in Path(args.input).read_text(encoding="utf-8").splitlines() if line.strip()]
+    if args.limit:
+        rows = rows[: args.limit]
+    ens = _build_ensemble(args)
+    try:
+        counts = run_batch(ens, rows, args.out, workers=args.workers,
+                           log=lambda m: print(m, file=sys.stderr, flush=True))
+    finally:
+        ens.close()
+    print(json.dumps({"out": str(args.out), "this_run": counts}))
+    return 1 if counts.get("error") else 0
+
+
 def cmd_calibrate_sparql(args: argparse.Namespace) -> int:
     from n4c_decision_broker.sparql import calibrate_agreement
 
@@ -373,6 +389,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_sparql.add_argument("--audit-log", default="audit/decisions.jsonl")
     p_sparql.add_argument("--json", action="store_true", help="JSON output")
     p_sparql.set_defaults(func=cmd_sparql)
+
+    p_spb = sub.add_parser("sparql-batch",
+                           help="text-to-SPARQL over a JSONL of dataset rows (validation; resumable)")
+    add_sparql(p_spb)
+    p_spb.add_argument("--input", required=True, type=Path,
+                       help="JSONL rows: id, question, language, source (or kg); group/sparql optional")
+    p_spb.add_argument("--out", required=True, type=Path, help="decisions JSONL (appended; done ids skipped)")
+    p_spb.add_argument("--workers", type=int, default=2, help="questions in parallel (each runs all models)")
+    p_spb.add_argument("--limit", type=int, default=0, help="only the first N rows")
+    p_spb.add_argument("--audit-log", default="audit/decisions.jsonl")
+    p_spb.set_defaults(func=cmd_sparql_batch)
 
     p_csp = sub.add_parser("calibrate-sparql",
                            help="per-KG agreement thresholds from scored evaluation runs (item_scores.jsonl)")

@@ -215,3 +215,73 @@ def test_policy_calibrated_on_other_models_warns():
     with pytest.warns(UserWarning, match="calibrated on"):
         SparqlEnsemble(models=["m1"], kgs=KG, generate=gen, execute=ex,
                        policies={"golem": AgreementPolicy(models=["m1", "m2", "m3"])})
+
+
+# --------------------------------------------------------------------------- batch validation
+def _golem_rows():
+    return [{"id": f"g{i}", "source": "golem", "kg": "golem", "language": "en", "group": f"t{i % 2}",
+             "question": f"Who wrote story {i}?", "sparql": f"SELECT ?a WHERE {{ ?s golem:author ?a . # {i}\n}}"}
+            for i in range(4)]
+
+
+def test_item_excludes_its_own_row_and_template_from_the_shots():
+    rows = _golem_rows()
+    ens, seen = ensemble({"m1": "Q"}, {"Q": bindings("a")}, examples=rows)
+    ens.answer(rows[0]["question"], kg="golem", item=rows[0])
+    shot_questions = [m["content"] for m in seen[0][1:-1:2]]
+    assert rows[0]["question"] not in shot_questions                    # itself
+    assert rows[2]["question"] not in shot_questions                    # same template t0
+    assert seen[0] == t2s.build_messages(rows[0], ens.pool.shots(rows[0], 3), None, True)
+    ens.answer(rows[0]["question"], kg="golem")                         # live: nothing excluded
+    assert rows[0]["question"] in [m["content"] for m in seen[1][1:-1:2]]
+
+
+def test_run_batch_is_resumable_and_retries_errors(tmp_path):
+    from n4c_decision_broker.sparql import run_batch
+
+    rows = _golem_rows()
+    rows.append({"id": "x", "source": "dbpedia", "language": "en", "question": "q", "sparql": ""})
+    ens, seen = ensemble({"m1": "Q", "m2": "Q"}, {"Q": bindings("a")}, examples=rows[:4])
+    out = tmp_path / "d.jsonl"
+    counts = run_batch(ens, rows, out, workers=2, log=lambda m: None)
+    assert counts == {"decided": 4, "error": 1}
+    recs = {r["id"]: r for r in map(json.loads, out.read_text().splitlines())}
+    assert recs["g1"]["status"] == "decided" and recs["g1"]["request_id"] == "g1"
+    assert "result" not in recs["g1"] and recs["g1"]["policy"]["decided_min_votes"] == 2
+    assert recs["x"]["error"].startswith("ValueError")
+    n_calls = len(seen)
+    assert run_batch(ens, rows, out, log=lambda m: None) == {"error": 1}  # only the failed row again
+    assert len(seen) == n_calls
+
+
+def test_run_batch_stops_on_wikidata_user_agent_errors(tmp_path):
+    from n4c_decision_broker.sparql import WikidataError, run_batch
+
+    class Bad:
+        def link(self, q, lang):
+            raise WikidataError("403")
+    gen, ex, _ = fake({"m1": "Q"}, {"Q": bindings("a")})
+    ens = SparqlEnsemble(models=["m1"], kgs=KG, generate=gen, execute=ex, linker=Bad())
+    rows = [{"id": "w1", "source": "qald10", "language": "en", "group": "g", "question": "q", "sparql": ""}]
+    with pytest.raises(WikidataError):
+        run_batch(ens, rows, tmp_path / "d.jsonl", log=lambda m: None)
+
+
+def test_cli_sparql_batch(tmp_path, monkeypatch, capsys):
+    from n4c_decision_broker import cli
+
+    rows = _golem_rows()
+    inp = tmp_path / "rows.jsonl"
+    inp.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    gen, ex, _ = fake({"m1": "Q"}, {"Q": bindings("a")})
+    real = SparqlEnsemble
+
+    def build(args):
+        assert args.sparql_models == "m1" and args.workers == 3
+        return real(models=["m1"], kgs=KG, generate=gen, execute=ex,
+                    examples=__import__("n4c_decision_broker.sparql", fromlist=["x"]).load_examples(args.examples))
+    monkeypatch.setattr(cli, "_build_ensemble", build)
+    out = tmp_path / "d.jsonl"
+    assert cli.main(["sparql-batch", "--sparql-models", "m1", "--examples", str(inp), "--input", str(inp),
+                     "--out", str(out), "--workers", "3", "--limit", "2"]) == 0
+    assert sorted(json.loads(l)["id"] for l in out.read_text().splitlines()) == ["g0", "g1"]
