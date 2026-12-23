@@ -1,0 +1,100 @@
+Job 4114680: Running on node(s) serv-9219
+Job 4114680: Started at 2026-12-15 16:43:58+0100
+Monitor this job here: http://monitoring.pegasus.kl.dfki.de/d/slurm-job-details/job-details?var-jobid=4114680&from=1797349438000
+== host=serv-9219 job=4114680 models=qwen3.8:27b glm-4.7-flash:latest qwen3-coder:30b results=/netscratch/mschneider/n4c/n4c-decision-broker//results/broker
+NVIDIA RTX A6000, 46068 MiB
+== loaded models:
+{"models":[{"name":"qwen3-coder:30b","model":"qwen3-coder:30b","size":20179278888,"digest":"06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca","details":{"parent_model":"","format":"gguf","family":"qwen3moe","families":["qwen3moe"],"parameter_size":"30.5B","quantization_level":"Q4_K_M"},"expires_at":"2319-03-27T16:34:55.607962945+01:00","size_vram":20179278888,"context_length":8192,"runner":"llamacpp"},{"name":"glm-4.7-flash:latest","model":"glm-4.7-flash:latest","size":19805975346,"digest":"4475827791a269b02c8ec49b1c3bc1abb5846bacf3fae015b75d33986322d8f6","details":{"parent_model":"","format":"gguf","family":"glm4moelite","families":["glm4moelite"],"parameter_size":"29.9B","quantization_level":"Q4_K_M"},"expires_at":"2319-03-27T16:33:53.923915498+01:00","size_vram":19805975346,"context_length":8192,"runner":"llamacpp"}]}
+sparql-batch: 350 rows, 9 done, 341 to run -> /netscratch/mschneider/n4c/n4c-decision-broker/results/broker/decisions.jsonl
+  10/341  666s  {'review': 7, 'escalated': 3}
+  20/341  1362s  {'review': 15, 'escalated': 5}
+  30/341  2059s  {'review': 22, 'escalated': 8}
+  40/341  2801s  {'review': 30, 'escalated': 10}
+  50/341  3561s  {'review': 36, 'escalated': 14}
+  60/341  4215s  {'review': 44, 'escalated': 16}
+  70/341  4925s  {'review': 51, 'escalated': 19}
+  80/341  5608s  {'review': 60, 'escalated': 20}
+  90/341  6197s  {'review': 68, 'escalated': 22}
+  100/341  7116s  {'review': 74, 'escalated': 26}
+  110/341  7798s  {'review': 83, 'escalated': 27}
+  120/341  8962s  {'review': 91, 'escalated': 29}
+  130/341  9818s  {'review': 100, 'escalated': 30}
+  140/341  10849s  {'review': 108, 'escalated': 32}
+  150/341  11693s  {'review': 113, 'escalated': 37}
+  160/341  12646s  {'review': 114, 'escalated': 41, 'decided': 5}
+  170/341  13413s  {'review': 114, 'escalated': 49, 'decided': 7}
+  180/341  14266s  {'review': 116, 'escalated': 54, 'decided': 10}
+  190/341  15514s  {'review': 118, 'escalated': 58, 'decided': 14}
+  200/341  16632s  {'review': 119, 'escalated': 62, 'decided': 19}
+  210/341  17535s  {'review': 122, 'escalated': 68, 'decided': 20}
+  220/341  18574s  {'review': 123, 'escalated': 75, 'decided': 22}
+  230/341  19459s  {'review': 126, 'escalated': 77, 'decided': 27}
+  240/341  20550s  {'review': 128, 'escalated': 82, 'decided': 30}
+  250/341  21411s  {'review': 129, 'escalated': 85, 'decided': 36}
+  260/341  22411s  {'review': 131, 'escalated': 88, 'decided': 41}
+  270/341  23226s  {'review': 135, 'escalated': 92, 'decided': 43}
+  280/341  24316s  {'review': 137, 'escalated': 95, 'decided': 48}
+  290/341  25293s  {'review': 139, 'escalated': 97, 'decided': 54}
+  300/341  26131s  {'review': 139, 'escalated': 101, 'decided': 60}
+  310/341  26865s  {'review': 140, 'escalated': 105, 'decided': 65}
+  320/341  27756s  {'review': 144, 'escalated': 109, 'decided': 67}
+  330/341  28510s  {'review': 145, 'escalated': 113, 'decided': 72}
+  340/341  29332s  {'review': 146, 'escalated': 118, 'decided': 76}
+  341/341  29436s  {'review': 146, 'escalated': 119, 'decided': 76}
+{"out": "/netscratch/mschneider/n4c/n4c-decision-broker/results/broker/decisions.jsonl", "this_run": {"review": 146, "escalated": 119, "decided": 76}}
+# SPARQL broker on held-out questions
+
+343 questions scored. Excluded: {'exec_unavailable': 1, 'exec_gold_empty': 6} (gold query failed or empty, endpoint unavailable). `accuracy` = exec_match of the returned answer (no answer counts as wrong), 95% Wilson CI; `calibration` = what the evaluation sample predicted for the same agreement levels.
+
+## golem (n=149; decided >= 4 votes, review >= 2)
+
+| status | n | share | accuracy [95% CI] | calibration |
+|---|---|---|---|---|
+| decided | 0 | 0.000 | - | - |
+| review | 115 | 0.772 | 0.600 [0.51, 0.69] | 0.475 |
+| escalated | 34 | 0.228 | 0.176 [0.08, 0.34] | 0.091 |
+
+| votes | n | share | accuracy [95% CI] | calibration |
+|---|---|---|---|---|
+| 3 | 73 | 0.490 | 0.699 [0.59, 0.79] | 0.538 |
+| 2 | 42 | 0.282 | 0.429 [0.29, 0.58] | 0.308 |
+| 1 | 26 | 0.174 | 0.231 [0.11, 0.42] | 0.156 |
+| 0 | 8 | 0.054 | 0.000 [0.00, 0.32] | 0.000 |
+
+| | exec_match | latency p50 / p90 (s) |
+|---|---|---|
+| glm-4.7-flash:latest | 0.423 | 103.3 / 205.8 |
+| qwen3-coder:30b | 0.483 | 109.5 / 207.3 |
+| qwen3.8:27b | 0.497 | 98.5 / 199.5 |
+| **vote** (broker answer) | 0.503 | 155.3 / 225.3 |
+| oracle (any model right) | 0.577 | |
+
+## wikidata (n=194; decided >= 3 votes, review >= 2)
+
+| status | n | share | accuracy [95% CI] | calibration |
+|---|---|---|---|---|
+| decided | 78 | 0.402 | 0.808 [0.71, 0.88] | 0.722 |
+| review | 34 | 0.175 | 0.647 [0.48, 0.79] | 0.425 |
+| escalated | 82 | 0.423 | 0.195 [0.12, 0.29] | 0.135 |
+
+| votes | n | share | accuracy [95% CI] | calibration |
+|---|---|---|---|---|
+| 3 | 78 | 0.402 | 0.808 [0.71, 0.88] | 0.722 |
+| 2 | 34 | 0.175 | 0.647 [0.48, 0.79] | 0.425 |
+| 1 | 43 | 0.222 | 0.372 [0.24, 0.52] | 0.261 |
+| 0 | 39 | 0.201 | 0.000 [0.00, 0.09] | 0.000 |
+
+| | exec_match | latency p50 / p90 (s) |
+|---|---|---|
+| glm-4.7-flash:latest | 0.433 | 96.8 / 225.5 |
+| qwen3-coder:30b | 0.428 | 137.1 / 214.5 |
+| qwen3.8:27b | 0.500 | 145.2 / 210.4 |
+| **vote** (broker answer) | 0.521 | 165.0 / 270.7 |
+| oracle (any model right) | 0.541 | |
+
+| source | n | vote accuracy | decided |
+|---|---|---|---|
+| qald10 | 97 | 0.443 | 34 |
+| qald9plus | 97 | 0.598 | 44 |
+
+== report: /netscratch/mschneider/n4c/n4c-decision-broker//results/broker/scores/report.md
