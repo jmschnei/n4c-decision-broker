@@ -43,7 +43,7 @@ def test_score_broker_report(monkeypatch):
         def run(self, ep, q):
             return gold[q]
     rows = {f"q{i}": {"id": f"q{i}", "source": "qald10", "language": "en", "group": f"q{i}",
-                      "sparql": "gq" if i < 3 else "bad"} for i in range(4)}
+                      "sparql": "gq" if i < 3 else "bad", "complexity": "easy" if i else "medium"} for i in range(4)}
 
     def dec(qid, status, votes, model, sparqls):
         return {"id": qid, "kg": "wikidata", "status": status, "votes": votes, "n_models": 2, "model": model,
@@ -68,4 +68,6 @@ def test_score_broker_report(monkeypatch):
     assert st["escalated"]["n"] == 1 and st["escalated"]["accuracy"] == 0.0
     assert rep["vote_accuracy"] == round(1 / 3, 3) and rep["oracle"] == round(2 / 3, 3)
     assert {m["model"]: m["accuracy"] for m in rep["models"]} == {"a": round(1 / 3, 3), "b": round(2 / 3, 3)}
+    assert {(c["complexity"], c["votes"]): c["accuracy"] for c in rep["by_complexity"]} == \
+        {("easy", 1): 0.0, ("easy", 0): 0.0, ("medium", 2): 1.0}
     assert "| decided | 1 |" in sb.to_markdown({"n_questions": 3, "kgs": {"wikidata": rep}}, skipped)

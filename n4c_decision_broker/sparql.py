@@ -337,6 +337,8 @@ class SparqlEnsemble:
         max_tokens: int = 1024,
         max_result_rows: int = 100_000,
         max_answer_rows: int = 1000,
+        query_retries: int = 3,
+        retry_backoff: float = 2.0,
         transport: Optional[Any] = None,
     ):
         if not models:
@@ -355,6 +357,7 @@ class SparqlEnsemble:
         self.max_workers = max_workers or len(self.models)
         self.num_ctx, self.max_tokens = num_ctx, max_tokens
         self.max_result_rows, self.max_answer_rows = max_result_rows, max_answer_rows
+        self.query_retries, self.retry_backoff = query_retries, retry_backoff
         self._generate = generate or self._ollama_chat
         self._execute = execute or self._run_query
         self._http = None
@@ -378,11 +381,37 @@ class SparqlEnsemble:
         return (r.json().get("message") or {}).get("content") or ""
 
     def _run_query(self, kg: KnowledgeGraph, query: str) -> dict:
+        """POST the query. Rate limits (429), 5xx and connection errors are retried with backoff
+        (Retry-After honoured, at most 30 s): public endpoints throw them under load, and each
+        one would cost a vote. Query errors (4xx), the server's own query timeout and a read
+        timeout (the query already ran ``query_timeout`` seconds) are final."""
+        import httpx
+
         headers = {"Accept": "application/sparql-results+json", **kg.headers}
-        r = self._http.post(kg.endpoint, data={"query": query}, headers=headers)
-        if r.status_code >= 400:
-            raise RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
-        return r.json()
+        for attempt in range(self.query_retries + 1):
+            last = attempt == self.query_retries
+            try:
+                r = self._http.post(kg.endpoint, data={"query": query}, headers=headers)
+            except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.PoolTimeout):
+                if last:
+                    raise
+                self._backoff(attempt, None)
+                continue
+            server_timeout = any(t in r.text[:2000] for t in ("TimeoutException", "S1T00", "Query timeout"))
+            if (r.status_code == 429 or r.status_code >= 500) and not server_timeout and not last:
+                self._backoff(attempt, r.headers.get("Retry-After"))
+                continue
+            if r.status_code >= 400:
+                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:200]}")
+            return r.json()
+        raise RuntimeError("unreachable")  # pragma: no cover
+
+    def _backoff(self, attempt: int, retry_after: Optional[str]) -> None:
+        try:
+            wait = float(retry_after) if retry_after else self.retry_backoff * 2 ** attempt
+        except ValueError:
+            wait = self.retry_backoff * 2 ** attempt
+        time.sleep(min(30.0, wait))
 
     # -- prompting ----------------------------------------------------------
     def messages(self, question: str, kg: KnowledgeGraph, language: str,

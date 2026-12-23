@@ -60,6 +60,7 @@ fi
 PORT=$((20000 + ${SLURM_JOB_ID:-$RANDOM} % 20000))
 export OLLAMA_HOST="127.0.0.1:$PORT"
 export OLLAMA_NUM_PARALLEL="$BWORKERS" OLLAMA_MAX_LOADED_MODELS="${#BMODELS[@]}" OLLAMA_KEEP_ALIVE=-1
+export OLLAMA_SCHED_SPREAD=1   # with several GPUs (--gres gpu:2) place models on all of them
 export OLLAMA_CONTEXT_LENGTH=8192
 mkdir -p "$RESULTS/logs"
 "$OLLAMA_BIN" serve > "$RESULTS/logs/ollama_${SLURM_JOB_ID:-local}.log" 2>&1 &
@@ -73,8 +74,30 @@ for M in "${BMODELS[@]}"; do
   curl -fs -m 900 "http://$OLLAMA_HOST/api/chat" -d "{\"model\":\"$M\",\"stream\":false,\"think\":false,\"options\":{\"num_predict\":1},\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}" >/dev/null \
     || echo "WARNING: warm-up of $M failed"
 done
-echo "== loaded models:"; curl -fs "http://$OLLAMA_HOST/api/ps" || true; echo
-# If they do not all fit in GPU memory Ollama swaps them on every question: very slow (see api/ps).
+# All models must stay resident: if they do not fit in GPU memory, Ollama unloads and reloads them
+# on every question (2026-12-23 run on one 46 GB A6000: ~160 s per question instead of ~30 s).
+PS="$(curl -fs "http://$OLLAMA_HOST/api/ps" || echo '{}')"
+FIT=0
+echo "$PS" | "$PY" -I -c '
+import json, sys
+want = sys.argv[1:]
+loaded = {m["name"]: m for m in json.load(sys.stdin).get("models", [])}
+ok = True
+for name in want:
+    m = loaded.get(name)
+    if m is None:
+        print(f"   {name}: NOT LOADED"); ok = False
+    else:
+        vram = m.get("size_vram", 0)
+        gpu = vram / max(1, m.get("size", 1))
+        print(f"   {name}: {vram / 2**30:.1f} GB on GPU ({gpu:.0%})")
+        ok = ok and gpu > 0.99
+sys.exit(0 if ok else 1)' "${BMODELS[@]}" && FIT=1
+if [ "$FIT" != 1 ]; then
+  echo "WARNING: the ${#BMODELS[@]} models do not all fit in GPU memory: every question will reload models"
+  echo "         (very slow). Use one 80 GB GPU or --gres gpu:2. N4C_BROKER_REQUIRE_FIT=1 aborts here."
+  [ "${N4C_BROKER_REQUIRE_FIT:-0}" = 1 ] && exit 1
+fi
 
 # ---------------------------------------------------------------- 1. held-out questions
 HELDOUT="$RESULTS/heldout.jsonl"

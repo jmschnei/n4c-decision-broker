@@ -1,5 +1,6 @@
 """Governed text-to-SPARQL (n4c_decision_broker.sparql): voting, thresholds, calibration (offline)."""
 import json
+from collections import defaultdict
 import sys
 from pathlib import Path
 
@@ -285,3 +286,32 @@ def test_cli_sparql_batch(tmp_path, monkeypatch, capsys):
     assert cli.main(["sparql-batch", "--sparql-models", "m1", "--examples", str(inp), "--input", str(inp),
                      "--out", str(out), "--workers", "3", "--limit", "2"]) == 0
     assert sorted(json.loads(l)["id"] for l in out.read_text().splitlines()) == ["g0", "g1"]
+
+
+def test_query_retries_rate_limits_and_5xx_but_not_query_errors(monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    monkeypatch.setattr("n4c_decision_broker.sparql.time.sleep", lambda s: None)
+    script = {"Q1": [429, 502, 200], "Q2": [400], "Q3": [500], "Q4": [503] * 10}
+    calls = defaultdict(int)
+
+    def handler(req):
+        q = dict(httpx.QueryParams(req.content.decode()))["query"]
+        code = script[q][min(calls[q], len(script[q]) - 1)]
+        calls[q] += 1
+        if code == 200:
+            return httpx.Response(200, json=bindings("a"))
+        body = "java.util.concurrent.TimeoutException" if q == "Q3" else "busy"
+        return httpx.Response(code, text=body, headers={"Retry-After": "1"} if code == 429 else {})
+    gen, _, _ = fake({"m1": "Q"}, {})
+    ens = SparqlEnsemble(models=["m1"], kgs=KG, generate=gen, transport=httpx.MockTransport(handler),
+                         query_retries=3)
+    kg = KG["golem"]
+    assert ens._run_query(kg, "Q1")["results"]["bindings"] and calls["Q1"] == 3
+    for q in ("Q2", "Q3"):                       # query error / server-side query timeout: final
+        with pytest.raises(RuntimeError):
+            ens._run_query(kg, q)
+        assert calls[q] == 1
+    with pytest.raises(RuntimeError, match="503"):
+        ens._run_query(kg, "Q4")
+    assert calls["Q4"] == 4                      # 1 + 3 retries
+    ens.close()

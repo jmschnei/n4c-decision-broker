@@ -210,8 +210,40 @@ bash slurm/submit_broker.sh --partition P                 # full run (resumes th
 ```
 
 The node needs internet (the GOLEM and Wikidata endpoints, and Wikidata search) and enough GPU
-memory for the three models at once, about 60 GB: one 80 GB GPU or `--gres gpu:2`. The job
-installs pydantic into `$N4C_WORK/pylib_broker` if the image lacks it.
+memory for the three models at once, about 60 GB: one 80 GB GPU or `--gres gpu:2`. After the
+warm-up the job checks `api/ps` and warns if a model is not fully on the GPU;
+`N4C_BROKER_REQUIRE_FIT=1` makes it abort instead. The job installs pydantic into
+`$N4C_WORK/pylib_broker` if the image lacks it.
+
+**Results (2026-12-23, 343 held-out questions; `evaluation/broker-heldout-2026-12-23/`).** The
+calibrated policy holds:
+
+| KG | decided | review | escalated | vote / best single model / oracle |
+|---|---|---|---|---|
+| wikidata | 40% of questions, **0.81** correct [0.71, 0.88] (calibration: 0.72) | 18%, 0.65 (0.43) | 42%, 0.20 (0.14) | 0.52 / 0.50 / 0.54 |
+| golem | never (policy) | 77%, 0.60 (0.48) | 23%, 0.18 (0.09) | 0.50 / 0.50 / 0.58 |
+
+- **Accuracy rises with agreement, as in the calibration.** When no model returns a useful
+  result (0 votes), the answer is never correct.
+- **All accuracies are higher than calibrated because the question mix differs, not because the
+  models got better.** The evaluation sample was stratified by complexity, so about a third of
+  its questions were hard. The held-out questions follow the datasets' natural mix, with 0–3%
+  hard. Within the same complexity, accuracy matches the evaluation: Wikidata easy 3/3 is 0.92
+  vs 0.90, and 3/3 without hard questions is 0.82 vs 0.81
+  (`evaluation/broker-heldout-2026-12-23/complexity.md`). So 0.72 is the pessimistic figure for
+  `decided` on Wikidata, and about 0.8 is what to expect on typical questions.
+- **GOLEM stays "never decided".** 3/3 reaches 0.70 on held-out questions, but almost all of
+  that comes from easy ones (0.94); on medium ones it is 0.54, and pooled with the evaluation
+  it is 0.60.
+- **Voting barely raises accuracy (+0.02 over the best single model).** Its value is the
+  gold-free confidence that sorts answers into decided, review and escalated.
+- **This run's latency (~160 s per question) came from the GPU.** It landed on a 46 GB A6000,
+  where the models were reloaded for every question. With all three resident it is about
+  30 s.
+- **Some votes were lost to endpoint errors.** 11 of about 1050 queries (~1%) got HTTP 429 or
+  502, which cost a vote each. The ensemble now retries rate limits, 5xx and
+  connection errors with backoff (`query_retries`, `Retry-After` honoured). Query errors, the
+  server's own timeout and read timeouts stay final.
 
 ## Docker
 

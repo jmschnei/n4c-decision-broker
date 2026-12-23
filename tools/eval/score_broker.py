@@ -92,6 +92,7 @@ def score_decisions(ex, rows: dict[str, dict], decisions: dict[str, dict]) -> tu
         winner = d.get("model")
         questions.append({
             "id": qid, "source": row["source"], "kg": d["kg"], "language": row["language"],
+            "complexity": row.get("complexity"),
             "status": d["status"], "votes": d["votes"], "n_models": d["n_models"], "model": winner,
             "exec_match": bool(per_model.get(winner)) if winner else False,
             "answered": winner is not None, "models": per_model,
@@ -150,6 +151,11 @@ def report(questions: list[dict], items: list[dict], policies: dict) -> dict:
             "oracle": round(sum(q["oracle"] for q in qs) / len(qs), 3),
             "latency_s": {"p50": pct(lat, 0.5), "p90": pct(lat, 0.9),
                           "models": {m: {"p50": pct(v, 0.5), "p90": pct(v, 0.9)} for m, v in mlat.items()}},
+            # complexity comes from the gold query: the broker cannot see it, but the mix of easy
+            # and hard questions moves every accuracy (the evaluation sample oversampled hard ones)
+            "by_complexity": [{"complexity": c, "votes": v, "n": len(s), "accuracy": round(sum(q["exec_match"] for q in s) / len(s), 3)}
+                              for c in ("easy", "medium", "hard") for v in range(n_models, -1, -1)
+                              for s in [[q for q in qs if q.get("complexity") == c and q["votes"] == v]] if s],
             "by_source": {src: {"n": len(s), "vote_accuracy": round(sum(q["exec_match"] for q in s) / len(s), 3),
                                 "decided": sum(q["status"] == "decided" for q in s)}
                           for src in sorted({q["source"] for q in qs})
@@ -188,6 +194,10 @@ def to_markdown(rep: dict, skipped: dict) -> str:
             out.append(f"| {m['model']} | {m['accuracy']:.3f} | {fmt(ml.get('p50'), 1)} / {fmt(ml.get('p90'), 1)} |")
         out.append(f"| **vote** (broker answer) | {r['vote_accuracy']:.3f} | {fmt(lat['p50'], 1)} / {fmt(lat['p90'], 1)} |")
         out.append(f"| oracle (any model right) | {r['oracle']:.3f} | |")
+        if r.get("by_complexity"):
+            out += ["", "| complexity | votes | n | accuracy |", "|---|---|---|---|"]
+            for c in r["by_complexity"]:
+                out.append(f"| {c['complexity']} | {c['votes']} | {c['n']} | {c['accuracy']:.3f} |")
         if len(r["by_source"]) > 1:
             out += ["", "| source | n | vote accuracy | decided |", "|---|---|---|---|"]
             for src, s in r["by_source"].items():
