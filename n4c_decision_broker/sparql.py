@@ -238,12 +238,19 @@ class WikidataLinker:
 
     Wikidata requires contact info in the User-Agent (403 otherwise). ``cache_path`` may point
     to the evaluation's wikidata_search_cache.jsonl (same format) to reuse earlier lookups.
+
+    The searches a question needs do not depend on each other's results, so ``link`` and
+    ``link_many`` first collect them and run up to ``concurrency`` at once. Request starts stay
+    at least ``interval`` seconds apart (at most 1/interval requests per second), whatever the
+    concurrency. ``concurrency=1`` is the strictly serial behaviour of the evaluation. The
+    candidates are identical either way: only the order of the network calls changes.
     """
 
     API = "https://www.wikidata.org/w/api.php"
 
     def __init__(self, user_agent: Optional[str] = None, cache_path: Optional[Union[str, Path]] = None,
-                 timeout: float = 30.0, interval: float = 0.2, transport: Optional[Any] = None):
+                 timeout: float = 30.0, interval: float = 0.2, transport: Optional[Any] = None,
+                 concurrency: int = 3):
         import httpx
 
         ua = user_agent or os.environ.get("N4C_EVAL_USER_AGENT") or ""
@@ -252,46 +259,85 @@ class WikidataLinker:
         self.cache_path = Path(cache_path) if cache_path else None
         self.cache: dict[str, list] = {}
         self.interval, self._last = interval, 0.0
-        self._lock = threading.Lock()
+        self.concurrency = max(1, concurrency)
+        self._lock = threading.Lock()                      # cache and cache file
+        self._rate = threading.Lock()                      # spacing of request starts
+        self._slots = threading.Semaphore(self.concurrency)
+        self.requests = 0
         if self.cache_path and self.cache_path.exists():
             for line in self.cache_path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
-                    d = json.loads(line)
+                    try:
+                        d = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue  # cut off by a killed run
                     self.cache[d["key"]] = d["hits"]
 
+    @staticmethod
+    def _key(text: str, lang: str, kind: str, limit: int) -> str:
+        return f"{kind}|{lang}|{limit}|{text.lower()}"
+
     def search(self, text: str, lang: str, kind: str, limit: int) -> list[dict]:
-        key = f"{kind}|{lang}|{limit}|{text.lower()}"
+        key = self._key(text, lang, kind, limit)
         with self._lock:
             if key in self.cache:
                 return self.cache[key]
-            for attempt in range(4):
+        with self._slots:
+            hits = self._fetch(text, lang, kind, limit)
+        with self._lock:
+            if key not in self.cache:
+                self.cache[key] = hits
+                if self.cache_path:
+                    with self.cache_path.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps({"key": key, "hits": hits}, ensure_ascii=False) + "\n")
+            return self.cache[key]
+
+    def _fetch(self, text: str, lang: str, kind: str, limit: int) -> list[dict]:
+        for attempt in range(4):
+            with self._rate:
                 wait = self.interval - (time.time() - self._last)
                 if wait > 0:
                     time.sleep(wait)
-                r = self.http.get(self.API, params={
-                    "action": "wbsearchentities", "search": text, "language": lang, "uselang": lang,
-                    "type": kind, "limit": limit, "format": "json"})
                 self._last = time.time()
-                if r.status_code == 403 and "robot policy" in r.text:
-                    raise WikidataError("Wikidata rejected the User-Agent (403): set contact info, e.g. "
-                                        "N4C_EVAL_USER_AGENT='n4c-broker/0.1 (mailto:you@institution)'")
-                if r.status_code == 429 or r.status_code >= 500:
-                    time.sleep(min(30.0, 2.0 * 2 ** attempt))
-                    continue
-                r.raise_for_status()
-                hits = [{"id": h["id"], "label": h.get("label") or "", "description": h.get("description") or ""}
-                        for h in r.json().get("search", [])]
-                break
-            else:
-                raise WikidataError(f"Wikidata search kept failing for {text!r}")
-            self.cache[key] = hits
-            if self.cache_path:
-                with self.cache_path.open("a", encoding="utf-8") as fh:
-                    fh.write(json.dumps({"key": key, "hits": hits}, ensure_ascii=False) + "\n")
-            return hits
+                self.requests += 1
+            r = self.http.get(self.API, params={
+                "action": "wbsearchentities", "search": text, "language": lang, "uselang": lang,
+                "type": kind, "limit": limit, "format": "json"})
+            if r.status_code == 403 and "robot policy" in r.text:
+                raise WikidataError("Wikidata rejected the User-Agent (403): set contact info, e.g. "
+                                    "N4C_EVAL_USER_AGENT='n4c-broker/0.1 (mailto:you@institution)'")
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(min(30.0, 2.0 * 2 ** attempt))
+                continue
+            r.raise_for_status()
+            return [{"id": h["id"], "label": h.get("label") or "", "description": h.get("description") or ""}
+                    for h in r.json().get("search", [])]
+        raise WikidataError(f"Wikidata search kept failing for {text!r}")
+
+    def prefetch(self, items: Iterable[tuple[str, str]]) -> int:
+        """Run (in parallel) every search that linking these (question, language) pairs needs and
+        is not cached yet. Returns how many were run."""
+        wanted: dict[str, tuple] = {}
+        for question, language in items:
+            t2s.link_candidates(question, language,
+                                lambda *a: wanted.setdefault(self._key(*a), a) and [])
+        with self._lock:
+            todo = [a for k, a in wanted.items() if k not in self.cache]
+        if self.concurrency == 1 or len(todo) <= 1:
+            for a in todo:
+                self.search(*a)
+        else:
+            with ThreadPoolExecutor(max_workers=min(self.concurrency, len(todo))) as pool:
+                list(pool.map(lambda a: self.search(*a), todo))
+        return len(todo)
 
     def link(self, question: str, language: str) -> dict:
-        return t2s.link_candidates(question, language, self.search)
+        return self.link_many([(question, language)])[0]
+
+    def link_many(self, items: list[tuple[str, str]]) -> list[dict]:
+        """Candidates for several questions (a question and its few-shot examples) at once."""
+        self.prefetch(items)
+        return [t2s.link_candidates(q, lang, self.search) for q, lang in items]
 
     def close(self) -> None:
         self.http.close()
@@ -429,7 +475,11 @@ class SparqlEnsemble:
         shots = self.pool.shots(row, self.shots) if self.shots else []
         links = None
         if kg.link_wikidata and self.linker is not None:
-            links = {r["id"]: self.linker.link(r["question"], language) for r in [row, *shots]}
+            rows = [row, *shots]
+            link_many = getattr(self.linker, "link_many", None)
+            found = (link_many([(r["question"], language) for r in rows]) if link_many
+                     else [self.linker.link(r["question"], language) for r in rows])
+            links = {r["id"]: f for r, f in zip(rows, found)}
         return t2s.build_messages(row, shots, links, kg.schema)
 
     # -- one candidate -------------------------------------------------------

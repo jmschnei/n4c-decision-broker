@@ -116,13 +116,16 @@ for line in open(sys.argv[1], encoding='utf-8'):
 fi
 
 # ---------------------------------------------------------------- 2. the broker
-CACHE="$RESULTS/wikidata_search_cache.jsonl"   # reuse the evaluation's searches; new ones appended
+# Search cache of this run: seeded with the evaluation's searches (and, with --warm-links, all
+# few-shot examples except the questions to answer: slurm/link_cache.sbatch); new ones appended.
+CACHE="$RESULTS/wikidata_search_cache.jsonl"
 [ -f "$CACHE" ] || { [ -f "$DATA_NORM/wikidata_search_cache.jsonl" ] && cp "$DATA_NORM/wikidata_search_cache.jsonl" "$CACHE"; } || true
 EXAMPLES=()
 for S in golem qald10 qald9plus; do EXAMPLES+=(--examples "$DATA_NORM/$S.jsonl"); done
 "$PY" -m n4c_decision_broker.cli sparql-batch \
   --sparql-models "${BMODELS[*]}" --sparql-policy "$POLICY" ${EXAMPLES[@]+"${EXAMPLES[@]}"} \
   --shots "$SHOTS" --user-agent "$N4C_EVAL_USER_AGENT" --link-cache "$CACHE" \
+  --link-concurrency "${N4C_LINK_CONCURRENCY:-3}" \
   --input "$INPUT" --out "$RESULTS/decisions.jsonl" --workers "$BWORKERS" \
   --audit-log "$RESULTS/audit.jsonl" \
   || echo "WARNING: some questions failed (see above); they are retried when you re-submit"

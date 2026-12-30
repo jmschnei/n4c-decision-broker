@@ -315,3 +315,83 @@ def test_query_retries_rate_limits_and_5xx_but_not_query_errors(monkeypatch):
         ens._run_query(kg, "Q4")
     assert calls["Q4"] == 4                      # 1 + 3 retries
     ens.close()
+
+
+def _wd_handler(httpx, delay=0.0, starts=None):
+    import threading
+    import time as _t
+    lock = threading.Lock()
+
+    def handler(req):
+        if starts is not None:
+            with lock:
+                starts.append(_t.perf_counter())
+        _t.sleep(delay)
+        q, kind = req.url.params["search"], req.url.params["type"]
+        n = sum(map(ord, q)) % 3   # deterministic, different per span
+        hits = [{"id": f"{'Q' if kind == 'item' else 'P'}{sum(map(ord, q)) + i}", "label": q, "description": "x"}
+                for i in range(n)]
+        return httpx.Response(200, json={"search": hits})
+    return handler
+
+
+QUESTIONS = [("Who directed the film Solaris based on the novel by Stanislaw Lem?", "en"),
+             ("Wie viele Einwohner hat die Hauptstadt von Frankreich?", "de"),
+             ("Which river flows through Berlin and Dresden?", "en")]
+
+
+def test_parallel_linking_gives_the_serial_candidates_faster(tmp_path):
+    httpx = pytest.importorskip("httpx")
+    import time as _t
+
+    def run(concurrency):
+        lk = WikidataLinker("t (mailto:t@example.org)", interval=0, concurrency=concurrency,
+                            transport=httpx.MockTransport(_wd_handler(httpx, delay=0.02)))
+        t0 = _t.perf_counter()
+        out = lk.link_many(QUESTIONS)
+        return out, _t.perf_counter() - t0, lk.requests
+    serial, t_serial, n_serial = run(1)
+    parallel, t_parallel, n_parallel = run(4)
+    assert parallel == serial and n_parallel == n_serial > 10
+    assert t_parallel < t_serial / 2
+
+
+def test_linker_spaces_request_starts_and_reuses_its_cache(tmp_path):
+    httpx = pytest.importorskip("httpx")
+    starts = []
+    cache = tmp_path / "c.jsonl"
+    lk = WikidataLinker("t (mailto:t@example.org)", interval=0.03, concurrency=4, cache_path=cache,
+                        transport=httpx.MockTransport(_wd_handler(httpx, delay=0.05, starts=starts)))
+    first = lk.link(*QUESTIONS[0])
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert len(starts) > 3 and min(gaps) >= 0.025          # at most 1/interval requests per second
+    n = lk.requests
+    assert lk.link(*QUESTIONS[0]) == first and lk.requests == n   # in-memory cache
+    again = WikidataLinker("t (mailto:t@example.org)", cache_path=cache,
+                           transport=httpx.MockTransport(lambda r: pytest.fail("cache miss")))
+    assert again.link(*QUESTIONS[0]) == first                     # on-disk cache, same format
+
+
+def test_cli_link_cache_prefills_only_wikidata_examples(tmp_path, monkeypatch, capsys):
+    httpx = pytest.importorskip("httpx")
+    from n4c_decision_broker import cli, sparql
+
+    real = sparql.WikidataLinker
+    monkeypatch.setattr(sparql, "WikidataLinker", lambda *a, **kw: real(
+        *a, **{**kw, "interval": 0}, transport=httpx.MockTransport(_wd_handler(httpx))))
+    ex = tmp_path / "ex.jsonl"
+    ex.write_text("".join(json.dumps(r) + "\n" for r in [
+        {"id": "a", "source": "qald10", "language": "en", "group": "a", "question": QUESTIONS[0][0], "sparql": ""},
+        {"id": "b", "source": "golem", "language": "en", "group": "b", "question": "Who wrote X?", "sparql": ""}]))
+    cache = tmp_path / "c.jsonl"
+    assert cli.main(["link-cache", "--examples", str(ex), "--link-cache", str(cache)]) == 0
+    first = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert first["examples"] == 1                                   # the golem example is not linked
+    assert first["searches"] > 0 and first["searches"] == len(cache.read_text().splitlines())
+    assert cli.main(["link-cache", "--examples", str(ex), "--link-cache", str(cache)]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["searches"] == 0   # resumable
+    excl = tmp_path / "x.jsonl"
+    excl.write_text(json.dumps({"id": "a"}) + "\n")
+    assert cli.main(["link-cache", "--examples", str(ex), "--exclude", str(excl),
+                     "--link-cache", str(tmp_path / "c2.jsonl")]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["examples"] == 0

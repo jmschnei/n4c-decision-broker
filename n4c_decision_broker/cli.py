@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -211,7 +212,7 @@ def _build_ensemble(args: argparse.Namespace):
         policies=policies,
         examples=load_examples(args.examples or []),
         shots=args.shots,
-        linker=WikidataLinker(args.user_agent, cache_path=args.link_cache),
+        linker=WikidataLinker(args.user_agent, cache_path=args.link_cache, concurrency=args.link_concurrency),
         audit=AuditLog(Path(args.audit_log)),
     )
 
@@ -257,6 +258,30 @@ def cmd_sparql_batch(args: argparse.Namespace) -> int:
         ens.close()
     print(json.dumps({"out": str(args.out), "this_run": counts}))
     return 1 if counts.get("error") else 0
+
+
+def cmd_link_cache(args: argparse.Namespace) -> int:
+    """Fill the Wikidata search cache for every Wikidata example of the few-shot pool, so that at
+    answer time only the question itself has to be linked."""
+    from n4c_decision_broker.sparql import SOURCE_KG, WikidataLinker, load_examples
+
+    skip = {r["id"] for r in load_examples(args.exclude or [])}
+    rows = [r for r in load_examples(args.examples)
+            if SOURCE_KG.get(r.get("source"), r.get("source")) == "wikidata" and r["id"] not in skip]
+    if args.limit:
+        rows = rows[: args.limit]
+    linker = WikidataLinker(args.user_agent, cache_path=args.link_cache, concurrency=args.link_concurrency)
+    started, ran = time.time(), 0
+    try:
+        for i in range(0, len(rows), 50):
+            ran += linker.prefetch([(r["question"], r["language"]) for r in rows[i:i + 50]])
+            print(f"  {min(i + 50, len(rows))}/{len(rows)} examples  {ran} searches  "
+                  f"{time.time() - started:.0f}s", file=sys.stderr, flush=True)
+    finally:
+        linker.close()
+    print(json.dumps({"examples": len(rows), "searches": ran, "cached": len(linker.cache),
+                      "cache": str(args.link_cache)}))
+    return 0
 
 
 def cmd_calibrate_sparql(args: argparse.Namespace) -> int:
@@ -373,6 +398,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--user-agent", default=None,
                        help="contact info for Wikidata (default: N4C_EVAL_USER_AGENT)")
         p.add_argument("--link-cache", type=Path, help="Wikidata search cache (JSONL)")
+        p.add_argument("--link-concurrency", type=int, default=3,
+                       help="parallel Wikidata searches (request starts stay >= 0.2 s apart; 1 = serial)")
 
     p_serve = sub.add_parser("serve", help="run the REST server")
     add_common(p_serve)
@@ -400,6 +427,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_spb.add_argument("--limit", type=int, default=0, help="only the first N rows")
     p_spb.add_argument("--audit-log", default="audit/decisions.jsonl")
     p_spb.set_defaults(func=cmd_sparql_batch)
+
+    p_lc = sub.add_parser("link-cache",
+                          help="pre-fill the Wikidata search cache for the few-shot examples (resumable)")
+    p_lc.add_argument("--examples", type=Path, action="append", required=True,
+                      help="normalized dataset JSONL (repeatable); only Wikidata sources are linked")
+    p_lc.add_argument("--link-cache", type=Path, required=True)
+    p_lc.add_argument("--link-concurrency", type=int, default=3)
+    p_lc.add_argument("--user-agent", default=None, help="contact info for Wikidata (default: N4C_EVAL_USER_AGENT)")
+    p_lc.add_argument("--exclude", type=Path, action="append",
+                      help="JSONL whose ids are not linked (e.g. the questions to answer, for honest latency)")
+    p_lc.add_argument("--limit", type=int, default=0)
+    p_lc.set_defaults(func=cmd_link_cache)
 
     p_csp = sub.add_parser("calibrate-sparql",
                            help="per-KG agreement thresholds from scored evaluation runs (item_scores.jsonl)")

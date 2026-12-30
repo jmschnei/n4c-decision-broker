@@ -176,6 +176,8 @@ d.status, d.votes, d.sparql, d.result      # plus d.candidates: every model's qu
 ```bash
 n4c-decision-broker sparql --kg golem --question "How many chapters does Two Hearts Divided have?" \
     --sparql-policy evaluation/sparql_agreement_policy.json --examples datasets/normalized/golem.jsonl
+n4c-decision-broker link-cache --examples datasets/normalized/qald10.jsonl \
+    --examples datasets/normalized/qald9plus.jsonl --link-cache audit/wikidata_search_cache.jsonl
 n4c-decision-broker calibrate-sparql --models "qwen3.8:27b glm-4.7-flash:latest qwen3-coder:30b" \
     --scores evaluation/eval-linked-2026-12-08/item_scores.jsonl \
     --scores evaluation/eval-schema-2026-12-08/item_scores.jsonl --out evaluation/sparql_agreement_policy.json
@@ -206,6 +208,9 @@ questions outside it. One Slurm job runs the whole pipeline:
 export N4C_EVAL_USER_AGENT='n4c-broker/0.1 (mailto:you@institution)'
 bash slurm/submit_broker.sh --partition P --limit 3       # smoke test: 3 questions per source
 bash slurm/submit_broker.sh --partition P                 # full run (resumes the smoke test)
+bash slurm/submit_broker.sh --partition P --cpu-partition C --warm-links --run-name broker-warm
+#   first a CPU job (~1 h) caches the Wikidata links of all few-shot examples except the
+#   questions to answer (their own searches stay uncached, as for new questions in production)
 # -> $N4C_WORK/results/broker/scores/report.md
 ```
 
@@ -237,9 +242,29 @@ calibrated policy holds:
   it is 0.60.
 - **Voting barely raises accuracy (+0.02 over the best single model).** Its value is the
   gold-free confidence that sorts answers into decided, review and escalated.
-- **This run's latency (~160 s per question) came from the GPU.** It landed on a 46 GB A6000,
-  where the models were reloaded for every question. With all three resident it is about
-  30 s.
+- **Reproducible, and the latency came from the GPU.** The first run landed on a 46 GB A6000,
+  where the models were reloaded for every question (~160 s per question). A re-run on an H200
+  with all three models resident (`evaluation/broker-heldout-80gb-2026-12-30/`) gave the same
+  accuracies within 1–2 questions per cell (Wikidata decided 0.80, GOLEM 3/3 0.71), with these
+  latencies (p50 / p90):
+
+  | | per question | slowest model | before the models (Wikidata linking) |
+  |---|---|---|---|
+  | golem | 10 / 23 s | 10 / 23 s | 0.2 / 0.6 s |
+  | wikidata | 29 / 47 s | 13 / 19 s | **16 / 30 s** |
+
+  On Wikidata more than half the time went into entity linking: about 54 `wbsearchentities`
+  calls per question (about 17 for the question itself, the rest for its 3 few-shot examples),
+  one after another, before any model is called. Two changes address this, without changing
+  the candidates or the prompts:
+  - `WikidataLinker` now runs a question's searches in parallel (`--link-concurrency`, default
+    3). Request starts stay ≥ 0.2 s apart, so it never sends more than 5 requests per second.
+    `1` restores the serial behaviour.
+  - `n4c-decision-broker link-cache` pre-fills the search cache for the whole few-shot pool.
+    Only the question then has to be linked: estimated 3–4 s instead of 16 s. This has not
+    been measured on the cluster yet. Here qwen3.8 is the slowest model, but only by a
+  few seconds. Its 50–100 s in the eval-linked/eval-schema runs, with one model per GPU, are
+  still unexplained, probably the node.
 - **Some votes were lost to endpoint errors.** 11 of about 1050 queries (~1%) got HTTP 429 or
   502, which cost a vote each. The ensemble now retries rate limits, 5xx and
   connection errors with backoff (`query_retries`, `Retry-After` honoured). Query errors, the
