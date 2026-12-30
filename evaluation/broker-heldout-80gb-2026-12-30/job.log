@@ -1,0 +1,162 @@
+Job 4251789: Running on node(s) serv-3346
+Job 4251789: Started at 2026-12-26 01:18:26+0100
+Monitor this job here: http://monitoring.pegasus.kl.dfki.de/d/slurm-job-details/job-details?var-jobid=4251789&from=1798244306000
+== host=serv-3346 job=4251789 models=qwen3.8:27b glm-4.7-flash:latest qwen3-coder:30b results=/netscratch/mschneider/n4c/n4c-decision-broker//results/broker-80gb
+NVIDIA H200, 143771 MiB
+   qwen3.8:27b: 17.0 GB on GPU (100%)
+   glm-4.7-flash:latest: 18.5 GB on GPU (100%)
+   qwen3-coder:30b: 18.8 GB on GPU (100%)
+{
+  "out": "/netscratch/mschneider/n4c/n4c-decision-broker/results/broker-80gb/heldout.jsonl",
+  "rows": 350,
+  "by_source": {
+    "golem": {
+      "n": 150,
+      "pool": 2141,
+      "unseen_groups_only": false,
+      "languages": {
+        "en": 80,
+        "es": 70
+      },
+      "groups": 32
+    },
+    "qald10": {
+      "n": 100,
+      "pool": 598,
+      "unseen_groups_only": true,
+      "languages": {
+        "de": 50,
+        "en": 50
+      },
+      "groups": 100
+    },
+    "qald9plus": {
+      "n": 100,
+      "pool": 644,
+      "unseen_groups_only": true,
+      "languages": {
+        "de": 50,
+        "en": 50
+      },
+      "groups": 100
+    }
+  }
+}
+sparql-batch: 350 rows, 0 done, 350 to run -> /netscratch/mschneider/n4c/n4c-decision-broker/results/broker-80gb/decisions.jsonl
+  10/350  107s  {'review': 7, 'escalated': 3}
+  20/350  167s  {'review': 15, 'escalated': 5}
+  30/350  218s  {'review': 24, 'escalated': 6}
+  40/350  264s  {'review': 31, 'escalated': 9}
+  50/350  316s  {'review': 36, 'escalated': 14}
+  60/350  361s  {'review': 45, 'escalated': 15}
+  70/350  416s  {'review': 54, 'escalated': 16}
+  80/350  467s  {'review': 59, 'escalated': 21}
+  90/350  507s  {'review': 68, 'escalated': 22}
+  100/350  598s  {'review': 73, 'escalated': 27}
+  110/350  658s  {'review': 83, 'escalated': 27}
+  120/350  718s  {'review': 92, 'escalated': 28}
+  130/350  783s  {'review': 101, 'escalated': 29}
+  140/350  857s  {'review': 110, 'escalated': 30}
+  150/350  1016s  {'review': 114, 'escalated': 36}
+  160/350  1217s  {'review': 116, 'escalated': 41, 'decided': 3}
+  170/350  1410s  {'review': 117, 'escalated': 46, 'decided': 7}
+  180/350  1628s  {'review': 119, 'escalated': 52, 'decided': 9}
+  190/350  1847s  {'review': 120, 'escalated': 57, 'decided': 13}
+  200/350  2005s  {'review': 122, 'escalated': 61, 'decided': 17}
+  210/350  2126s  {'review': 124, 'escalated': 67, 'decided': 19}
+  220/350  2329s  {'review': 127, 'escalated': 74, 'decided': 19}
+  230/350  2477s  {'review': 130, 'escalated': 77, 'decided': 23}
+  240/350  2616s  {'review': 132, 'escalated': 81, 'decided': 27}
+  250/350  2797s  {'review': 133, 'escalated': 86, 'decided': 31}
+  260/350  2922s  {'review': 133, 'escalated': 89, 'decided': 38}
+  270/350  3068s  {'review': 136, 'escalated': 93, 'decided': 41}
+  280/350  3176s  {'review': 139, 'escalated': 98, 'decided': 43}
+  290/350  3294s  {'review': 140, 'escalated': 101, 'decided': 49}
+  300/350  3424s  {'review': 140, 'escalated': 103, 'decided': 57}
+  310/350  3543s  {'review': 140, 'escalated': 108, 'decided': 62}
+  320/350  3665s  {'review': 141, 'escalated': 111, 'decided': 68}
+  330/350  3815s  {'review': 144, 'escalated': 115, 'decided': 71}
+  340/350  3939s  {'review': 145, 'escalated': 118, 'decided': 77}
+  350/350  4092s  {'review': 148, 'escalated': 123, 'decided': 79}
+{"out": "/netscratch/mschneider/n4c/n4c-decision-broker/results/broker-80gb/decisions.jsonl", "this_run": {"review": 148, "escalated": 123, "decided": 79}}
+# SPARQL broker on held-out questions
+
+340 questions scored. Excluded: {'exec_unavailable': 3, 'exec_gold_empty': 6, 'exec_gold_failed': 1} (gold query failed or empty, endpoint unavailable). `accuracy` = exec_match of the returned answer (no answer counts as wrong), 95% Wilson CI; `calibration` = what the evaluation sample predicted for the same agreement levels.
+
+## golem (n=148; decided >= 4 votes, review >= 2)
+
+| status | n | share | accuracy [95% CI] | calibration |
+|---|---|---|---|---|
+| decided | 0 | 0.000 | - | - |
+| review | 113 | 0.764 | 0.593 [0.50, 0.68] | 0.475 |
+| escalated | 35 | 0.236 | 0.171 [0.08, 0.33] | 0.091 |
+
+| votes | n | share | accuracy [95% CI] | calibration |
+|---|---|---|---|---|
+| 3 | 72 | 0.486 | 0.708 [0.59, 0.80] | 0.538 |
+| 2 | 41 | 0.277 | 0.390 [0.26, 0.54] | 0.308 |
+| 1 | 24 | 0.162 | 0.250 [0.12, 0.45] | 0.156 |
+| 0 | 11 | 0.074 | 0.000 [0.00, 0.26] | 0.000 |
+
+| | exec_match | latency p50 / p90 (s) |
+|---|---|---|
+| glm-4.7-flash:latest | 0.439 | 5.8 / 13.3 |
+| qwen3-coder:30b | 0.466 | 5.7 / 18.5 |
+| qwen3.8:27b | 0.486 | 9.6 / 18.2 |
+| **vote** (broker answer) | 0.493 | 10.3 / 23.3 |
+| oracle (any model right) | 0.568 | |
+
+| complexity | votes | n | accuracy |
+|---|---|---|---|
+| easy | 3 | 33 | 0.939 |
+| easy | 2 | 15 | 0.600 |
+| easy | 1 | 11 | 0.182 |
+| easy | 0 | 5 | 0.000 |
+| medium | 3 | 36 | 0.556 |
+| medium | 2 | 25 | 0.280 |
+| medium | 1 | 13 | 0.308 |
+| medium | 0 | 5 | 0.000 |
+| hard | 3 | 3 | 0.000 |
+| hard | 2 | 1 | 0.000 |
+| hard | 0 | 1 | 0.000 |
+
+## wikidata (n=192; decided >= 3 votes, review >= 2)
+
+| status | n | share | accuracy [95% CI] | calibration |
+|---|---|---|---|---|
+| decided | 78 | 0.406 | 0.795 [0.69, 0.87] | 0.722 |
+| review | 34 | 0.177 | 0.647 [0.48, 0.79] | 0.425 |
+| escalated | 80 | 0.417 | 0.188 [0.12, 0.29] | 0.135 |
+
+| votes | n | share | accuracy [95% CI] | calibration |
+|---|---|---|---|---|
+| 3 | 78 | 0.406 | 0.795 [0.69, 0.87] | 0.722 |
+| 2 | 34 | 0.177 | 0.647 [0.48, 0.79] | 0.425 |
+| 1 | 38 | 0.198 | 0.395 [0.26, 0.55] | 0.261 |
+| 0 | 42 | 0.219 | 0.000 [0.00, 0.08] | 0.000 |
+
+| | exec_match | latency p50 / p90 (s) |
+|---|---|---|
+| glm-4.7-flash:latest | 0.422 | 7.0 / 12.0 |
+| qwen3-coder:30b | 0.411 | 7.8 / 11.7 |
+| qwen3.8:27b | 0.500 | 12.9 / 18.6 |
+| **vote** (broker answer) | 0.516 | 29.1 / 47.1 |
+| oracle (any model right) | 0.547 | |
+
+| complexity | votes | n | accuracy |
+|---|---|---|---|
+| easy | 3 | 29 | 0.931 |
+| easy | 2 | 10 | 0.800 |
+| easy | 1 | 13 | 0.462 |
+| easy | 0 | 22 | 0.000 |
+| medium | 3 | 49 | 0.714 |
+| medium | 2 | 24 | 0.583 |
+| medium | 1 | 25 | 0.360 |
+| medium | 0 | 20 | 0.000 |
+
+| source | n | vote accuracy | decided |
+|---|---|---|---|
+| qald10 | 96 | 0.438 | 31 |
+| qald9plus | 96 | 0.594 | 47 |
+
+== report: /netscratch/mschneider/n4c/n4c-decision-broker//results/broker-80gb/scores/report.md

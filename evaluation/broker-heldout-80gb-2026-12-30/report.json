@@ -1,0 +1,391 @@
+{
+  "n_questions": 340,
+  "kgs": {
+    "golem": {
+      "n": 148,
+      "policy": {
+        "decided_min_votes": 4,
+        "review_min_votes": 2
+      },
+      "by_status": [
+        {
+          "status": "decided",
+          "n": 0,
+          "share": 0.0,
+          "accuracy": null,
+          "ci": [
+            0.0,
+            0.0
+          ],
+          "calibration": null
+        },
+        {
+          "status": "review",
+          "n": 113,
+          "share": 0.764,
+          "accuracy": 0.593,
+          "ci": [
+            0.501,
+            0.679
+          ],
+          "calibration": 0.475
+        },
+        {
+          "status": "escalated",
+          "n": 35,
+          "share": 0.236,
+          "accuracy": 0.171,
+          "ci": [
+            0.081,
+            0.327
+          ],
+          "calibration": 0.091
+        }
+      ],
+      "by_votes": [
+        {
+          "votes": 3,
+          "n": 72,
+          "share": 0.486,
+          "accuracy": 0.708,
+          "ci": [
+            0.595,
+            0.801
+          ],
+          "calibration": 0.538
+        },
+        {
+          "votes": 2,
+          "n": 41,
+          "share": 0.277,
+          "accuracy": 0.39,
+          "ci": [
+            0.257,
+            0.543
+          ],
+          "calibration": 0.308
+        },
+        {
+          "votes": 1,
+          "n": 24,
+          "share": 0.162,
+          "accuracy": 0.25,
+          "ci": [
+            0.12,
+            0.449
+          ],
+          "calibration": 0.156
+        },
+        {
+          "votes": 0,
+          "n": 11,
+          "share": 0.074,
+          "accuracy": 0.0,
+          "ci": [
+            0.0,
+            0.259
+          ],
+          "calibration": 0.0
+        }
+      ],
+      "models": [
+        {
+          "model": "glm-4.7-flash:latest",
+          "accuracy": 0.439
+        },
+        {
+          "model": "qwen3-coder:30b",
+          "accuracy": 0.466
+        },
+        {
+          "model": "qwen3.8:27b",
+          "accuracy": 0.486
+        }
+      ],
+      "vote_accuracy": 0.493,
+      "oracle": 0.568,
+      "latency_s": {
+        "p50": 10.3,
+        "p90": 23.3,
+        "models": {
+          "glm-4.7-flash:latest": {
+            "p50": 5.8,
+            "p90": 13.3
+          },
+          "qwen3-coder:30b": {
+            "p50": 5.7,
+            "p90": 18.5
+          },
+          "qwen3.8:27b": {
+            "p50": 9.6,
+            "p90": 18.2
+          }
+        }
+      },
+      "by_complexity": [
+        {
+          "complexity": "easy",
+          "votes": 3,
+          "n": 33,
+          "accuracy": 0.939
+        },
+        {
+          "complexity": "easy",
+          "votes": 2,
+          "n": 15,
+          "accuracy": 0.6
+        },
+        {
+          "complexity": "easy",
+          "votes": 1,
+          "n": 11,
+          "accuracy": 0.182
+        },
+        {
+          "complexity": "easy",
+          "votes": 0,
+          "n": 5,
+          "accuracy": 0.0
+        },
+        {
+          "complexity": "medium",
+          "votes": 3,
+          "n": 36,
+          "accuracy": 0.556
+        },
+        {
+          "complexity": "medium",
+          "votes": 2,
+          "n": 25,
+          "accuracy": 0.28
+        },
+        {
+          "complexity": "medium",
+          "votes": 1,
+          "n": 13,
+          "accuracy": 0.308
+        },
+        {
+          "complexity": "medium",
+          "votes": 0,
+          "n": 5,
+          "accuracy": 0.0
+        },
+        {
+          "complexity": "hard",
+          "votes": 3,
+          "n": 3,
+          "accuracy": 0.0
+        },
+        {
+          "complexity": "hard",
+          "votes": 2,
+          "n": 1,
+          "accuracy": 0.0
+        },
+        {
+          "complexity": "hard",
+          "votes": 0,
+          "n": 1,
+          "accuracy": 0.0
+        }
+      ],
+      "by_source": {
+        "golem": {
+          "n": 148,
+          "vote_accuracy": 0.493,
+          "decided": 0
+        }
+      }
+    },
+    "wikidata": {
+      "n": 192,
+      "policy": {
+        "decided_min_votes": 3,
+        "review_min_votes": 2
+      },
+      "by_status": [
+        {
+          "status": "decided",
+          "n": 78,
+          "share": 0.406,
+          "accuracy": 0.795,
+          "ci": [
+            0.692,
+            0.87
+          ],
+          "calibration": 0.722
+        },
+        {
+          "status": "review",
+          "n": 34,
+          "share": 0.177,
+          "accuracy": 0.647,
+          "ci": [
+            0.479,
+            0.785
+          ],
+          "calibration": 0.425
+        },
+        {
+          "status": "escalated",
+          "n": 80,
+          "share": 0.417,
+          "accuracy": 0.188,
+          "ci": [
+            0.117,
+            0.287
+          ],
+          "calibration": 0.135
+        }
+      ],
+      "by_votes": [
+        {
+          "votes": 3,
+          "n": 78,
+          "share": 0.406,
+          "accuracy": 0.795,
+          "ci": [
+            0.692,
+            0.87
+          ],
+          "calibration": 0.722
+        },
+        {
+          "votes": 2,
+          "n": 34,
+          "share": 0.177,
+          "accuracy": 0.647,
+          "ci": [
+            0.479,
+            0.785
+          ],
+          "calibration": 0.425
+        },
+        {
+          "votes": 1,
+          "n": 38,
+          "share": 0.198,
+          "accuracy": 0.395,
+          "ci": [
+            0.256,
+            0.553
+          ],
+          "calibration": 0.261
+        },
+        {
+          "votes": 0,
+          "n": 42,
+          "share": 0.219,
+          "accuracy": 0.0,
+          "ci": [
+            0.0,
+            0.084
+          ],
+          "calibration": 0.0
+        }
+      ],
+      "models": [
+        {
+          "model": "glm-4.7-flash:latest",
+          "accuracy": 0.422
+        },
+        {
+          "model": "qwen3-coder:30b",
+          "accuracy": 0.411
+        },
+        {
+          "model": "qwen3.8:27b",
+          "accuracy": 0.5
+        }
+      ],
+      "vote_accuracy": 0.516,
+      "oracle": 0.547,
+      "latency_s": {
+        "p50": 29.1,
+        "p90": 47.1,
+        "models": {
+          "glm-4.7-flash:latest": {
+            "p50": 7.0,
+            "p90": 12.0
+          },
+          "qwen3-coder:30b": {
+            "p50": 7.8,
+            "p90": 11.7
+          },
+          "qwen3.8:27b": {
+            "p50": 12.9,
+            "p90": 18.6
+          }
+        }
+      },
+      "by_complexity": [
+        {
+          "complexity": "easy",
+          "votes": 3,
+          "n": 29,
+          "accuracy": 0.931
+        },
+        {
+          "complexity": "easy",
+          "votes": 2,
+          "n": 10,
+          "accuracy": 0.8
+        },
+        {
+          "complexity": "easy",
+          "votes": 1,
+          "n": 13,
+          "accuracy": 0.462
+        },
+        {
+          "complexity": "easy",
+          "votes": 0,
+          "n": 22,
+          "accuracy": 0.0
+        },
+        {
+          "complexity": "medium",
+          "votes": 3,
+          "n": 49,
+          "accuracy": 0.714
+        },
+        {
+          "complexity": "medium",
+          "votes": 2,
+          "n": 24,
+          "accuracy": 0.583
+        },
+        {
+          "complexity": "medium",
+          "votes": 1,
+          "n": 25,
+          "accuracy": 0.36
+        },
+        {
+          "complexity": "medium",
+          "votes": 0,
+          "n": 20,
+          "accuracy": 0.0
+        }
+      ],
+      "by_source": {
+        "qald10": {
+          "n": 96,
+          "vote_accuracy": 0.438,
+          "decided": 31
+        },
+        "qald9plus": {
+          "n": 96,
+          "vote_accuracy": 0.594,
+          "decided": 47
+        }
+      }
+    }
+  },
+  "excluded": {
+    "exec_unavailable": 3,
+    "exec_gold_empty": 6,
+    "exec_gold_failed": 1
+  }
+}
