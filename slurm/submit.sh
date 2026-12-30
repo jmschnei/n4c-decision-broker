@@ -16,7 +16,10 @@ while [ $# -gt 0 ]; do
     --shards) export N4C_SHARDS=$2; shift 2 ;;  --max-parallel) THROTTLE=$2; shift 2 ;;
     --run-name) export N4C_RUN_NAME=$2; shift 2 ;;  --models) export N4C_MODELS=$2; shift 2 ;;
     --limit) export N4C_LIMIT=$2; shift 2 ;;  --execute) export N4C_EXECUTE=1; shift ;;
-    --container-image) export N4C_CONTAINER_IMAGE=$2; shift 2 ;;
+    --container-image)  # absolute: the job resolves paths from the repo root, not from here
+      case "$2" in /*) export N4C_CONTAINER_IMAGE=$2 ;;
+        *) export N4C_CONTAINER_IMAGE="$(cd "$(dirname "$2")" 2>/dev/null && pwd)/$(basename "$2")" ;; esac
+      shift 2 ;;
     --container-mounts) export N4C_CONTAINER_MOUNTS=$2; shift 2 ;;
     --sources) export N4C_SOURCES=$2; shift 2 ;;  --links) export N4C_LINKS=1; shift ;;  --schema) export N4C_SCHEMA=1; shift ;;
     --dry-run) DRY=1; shift ;;

@@ -26,7 +26,10 @@ while [ $# -gt 0 ]; do
     --limit) export N4C_LIMIT=$2; shift 2 ;;
     --models) export N4C_BROKER_MODELS=$2; shift 2 ;;
     --policy) export N4C_BROKER_POLICY=$2; shift 2 ;;
-    --container-image) export N4C_CONTAINER_IMAGE=$2; shift 2 ;;
+    --container-image)  # absolute: the job resolves paths from the repo root, not from here
+      case "$2" in /*) export N4C_CONTAINER_IMAGE=$2 ;;
+        *) export N4C_CONTAINER_IMAGE="$(cd "$(dirname "$2")" 2>/dev/null && pwd)/$(basename "$2")" ;; esac
+      shift 2 ;;
     --container-mounts) export N4C_CONTAINER_MOUNTS=$2; shift 2 ;;
     --warm-links) WARM=1; shift ;;
     --cpu-partition) CPU_PARTITION=$2; shift 2 ;;

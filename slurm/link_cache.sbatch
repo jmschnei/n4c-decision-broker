@@ -2,14 +2,16 @@
 #SBATCH --job-name=n4c-links
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=2
-#SBATCH --mem=4G
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=16G
 #SBATCH --time=04:00:00
 # CPU only, needs internet. Pre-fills the broker run's Wikidata search cache with every QALD
 # few-shot example, EXCEPT the held-out questions the broker will answer: in production questions
 # are new, so their own searches must not be cached or the measured latency would be too low.
 # Submitted by `slurm/submit_broker.sh --warm-links` before broker.sbatch (same RESULTS dir).
 # ~1600 examples x ~17 searches, at most 5 requests/s: roughly an hour the first time; resumable.
+# 16 GB although the job itself needs little: with --container-image, unsquashfs unpacks the
+# image inside the job's memory limit (4 GB got it OOM-killed).
 set -euo pipefail
 export N4C_ROOT="${N4C_ROOT:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}}"
 export N4C_RUN_NAME="${N4C_RUN_NAME:-broker}"
