@@ -256,15 +256,15 @@ def test_run_batch_is_resumable_and_retries_errors(tmp_path):
 
 
 def test_run_batch_stops_on_wikidata_user_agent_errors(tmp_path):
-    from n4c_decision_broker.sparql import WikidataError, run_batch
+    from n4c_decision_broker.sparql import WikidataUserAgentError, run_batch
 
     class Bad:
         def link(self, q, lang):
-            raise WikidataError("403")
+            raise WikidataUserAgentError("403")
     gen, ex, _ = fake({"m1": "Q"}, {"Q": bindings("a")})
     ens = SparqlEnsemble(models=["m1"], kgs=KG, generate=gen, execute=ex, linker=Bad())
     rows = [{"id": "w1", "source": "qald10", "language": "en", "group": "g", "question": "q", "sparql": ""}]
-    with pytest.raises(WikidataError):
+    with pytest.raises(WikidataUserAgentError):
         run_batch(ens, rows, tmp_path / "d.jsonl", log=lambda m: None)
 
 
@@ -395,3 +395,54 @@ def test_cli_link_cache_prefills_only_wikidata_examples(tmp_path, monkeypatch, c
     assert cli.main(["link-cache", "--examples", str(ex), "--exclude", str(excl),
                      "--link-cache", str(tmp_path / "c2.jsonl")]) == 0
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["examples"] == 0
+
+
+def test_linker_backs_off_on_429_and_warm_up_skips_failing_searches(monkeypatch):
+    httpx = pytest.importorskip("httpx")
+    from n4c_decision_broker.sparql import WikidataError, WikidataUserAgentError
+
+    sleeps = []
+    monkeypatch.setattr("n4c_decision_broker.sparql.time.sleep", lambda s: sleeps.append(s))
+    calls = defaultdict(int)
+
+    def handler(req):
+        q = req.url.params["search"]
+        calls[q] += 1
+        if q == "aller":                                   # always throttled
+            return httpx.Response(429, headers={"Retry-After": "7"})
+        if calls[q] == 1 and q == "Berlin":                # throttled once
+            return httpx.Response(429)
+        return httpx.Response(200, json={"search": [{"id": "Q64", "label": q}]})
+    lk = WikidataLinker("t (mailto:t@example.org)", interval=0.2, concurrency=2,
+                        transport=httpx.MockTransport(handler))
+    assert lk.search("Berlin", "en", "item", 3)[0]["id"] == "Q64"
+    assert lk.throttled == 1 and lk.interval == 0.5             # slows down for the rest of the run
+    with pytest.raises(WikidataError, match="HTTP 429, 6 attempts"):
+        lk.search("aller", "fr", "item", 3)
+    assert 7 in sleeps and calls["aller"] == 6                  # Retry-After honoured
+    lk.failures.clear()
+    n = lk.prefetch([("Tous aller Berlin", "en"), ("aller", "en")], strict=False)
+    assert n > 0 and lk.failures and all("aller" in f for f in lk.failures)
+    with pytest.raises(WikidataError):
+        lk.prefetch([("aller", "de")])                          # strict (answering): raises
+
+    ua = WikidataLinker("x", transport=httpx.MockTransport(
+        lambda r: httpx.Response(403, text="see our robot policy")))
+    with pytest.raises(WikidataUserAgentError):
+        ua.prefetch([("Berlin", "en")], strict=False)           # never swallowed
+
+
+def test_run_batch_records_transient_wikidata_failures_and_goes_on(tmp_path):
+    from n4c_decision_broker.sparql import WikidataError, run_batch
+
+    class Flaky:
+        def link(self, q, lang):
+            if "1" in q:
+                raise WikidataError("kept failing")
+            return {"entities": [], "properties": []}
+    gen, ex, _ = fake({"m1": "Q"}, {"Q": bindings("a")})
+    ens = SparqlEnsemble(models=["m1"], kgs=KG, generate=gen, execute=ex, linker=Flaky())
+    rows = [{"id": f"w{i}", "source": "qald10", "language": "en", "group": f"g{i}", "question": f"q{i}", "sparql": ""}
+            for i in range(3)]
+    counts = run_batch(ens, rows, tmp_path / "d.jsonl", log=lambda m: None)
+    assert counts.get("error") == 1 and sum(counts.values()) == 3

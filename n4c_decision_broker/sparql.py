@@ -46,6 +46,7 @@ __all__ = [
     "SparqlEnsemble",
     "WikidataLinker",
     "WikidataError",
+    "WikidataUserAgentError",
     "calibrate_agreement",
     "load_examples",
     "load_policy_file",
@@ -230,7 +231,11 @@ def calibrate_agreement(
 
 # --------------------------------------------------------------------------- Wikidata linking
 class WikidataError(RuntimeError):
-    pass
+    """A Wikidata search failed (after retries)."""
+
+
+class WikidataUserAgentError(WikidataError):
+    """403 robot policy: no contact info in the User-Agent. Every request will fail alike."""
 
 
 class WikidataLinker:
@@ -264,6 +269,8 @@ class WikidataLinker:
         self._rate = threading.Lock()                      # spacing of request starts
         self._slots = threading.Semaphore(self.concurrency)
         self.requests = 0
+        self.throttled = 0                                 # 429 answers seen
+        self.failures: list[str] = []                      # searches given up by prefetch(strict=False)
         if self.cache_path and self.cache_path.exists():
             for line in self.cache_path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
@@ -292,8 +299,12 @@ class WikidataLinker:
                         fh.write(json.dumps({"key": key, "hits": hits}, ensure_ascii=False) + "\n")
             return self.cache[key]
 
-    def _fetch(self, text: str, lang: str, kind: str, limit: int) -> list[dict]:
-        for attempt in range(4):
+    def _fetch(self, text: str, lang: str, kind: str, limit: int, attempts: int = 6) -> list[dict]:
+        """One search. 429 and 5xx are retried with backoff (Retry-After honoured, up to 60 s).
+        A 429 also doubles the spacing between requests for the rest of the run (up to 2 s):
+        the cluster shares one IP, and Wikidata throttles bursts from it."""
+        status = None
+        for attempt in range(attempts):
             with self._rate:
                 wait = self.interval - (time.time() - self._last)
                 if wait > 0:
@@ -303,32 +314,55 @@ class WikidataLinker:
             r = self.http.get(self.API, params={
                 "action": "wbsearchentities", "search": text, "language": lang, "uselang": lang,
                 "type": kind, "limit": limit, "format": "json"})
-            if r.status_code == 403 and "robot policy" in r.text:
-                raise WikidataError("Wikidata rejected the User-Agent (403): set contact info, e.g. "
-                                    "N4C_EVAL_USER_AGENT='n4c-broker/0.1 (mailto:you@institution)'")
-            if r.status_code == 429 or r.status_code >= 500:
-                time.sleep(min(30.0, 2.0 * 2 ** attempt))
+            status = r.status_code
+            if status == 403 and "robot policy" in r.text:
+                raise WikidataUserAgentError(
+                    "Wikidata rejected the User-Agent (403): set contact info, e.g. "
+                    "N4C_EVAL_USER_AGENT='n4c-broker/0.1 (mailto:you@institution)'")
+            if status == 429 or status >= 500:
+                if status == 429:
+                    with self._rate:
+                        self.throttled += 1
+                        self.interval = min(2.0, max(0.5, self.interval * 2))
+                try:
+                    pause = float(r.headers.get("Retry-After") or 0)
+                except ValueError:
+                    pause = 0.0
+                time.sleep(min(60.0, max(pause, 2.0 * 2 ** attempt)))
                 continue
             r.raise_for_status()
             return [{"id": h["id"], "label": h.get("label") or "", "description": h.get("description") or ""}
                     for h in r.json().get("search", [])]
-        raise WikidataError(f"Wikidata search kept failing for {text!r}")
+        raise WikidataError(f"Wikidata search kept failing for {text!r} (HTTP {status}, {attempts} attempts)")
 
-    def prefetch(self, items: Iterable[tuple[str, str]]) -> int:
+    def prefetch(self, items: Iterable[tuple[str, str]], strict: bool = True) -> int:
         """Run (in parallel) every search that linking these (question, language) pairs needs and
-        is not cached yet. Returns how many were run."""
+        is not cached yet. Returns how many were run. ``strict=False`` (cache warm-up): a search
+        that keeps failing is recorded in ``failures`` and skipped (it is simply searched again
+        when needed); a User-Agent rejection still raises."""
         wanted: dict[str, tuple] = {}
         for question, language in items:
             t2s.link_candidates(question, language,
                                 lambda *a: wanted.setdefault(self._key(*a), a) and [])
         with self._lock:
             todo = [a for k, a in wanted.items() if k not in self.cache]
+
+        def one(a: tuple) -> None:
+            try:
+                self.search(*a)
+            except WikidataUserAgentError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - network errors too
+                if strict:
+                    raise
+                with self._lock:
+                    self.failures.append(f"{a[0]!r}: {type(exc).__name__}: {exc}"[:200])
         if self.concurrency == 1 or len(todo) <= 1:
             for a in todo:
-                self.search(*a)
+                one(a)
         else:
             with ThreadPoolExecutor(max_workers=min(self.concurrency, len(todo))) as pool:
-                list(pool.map(lambda a: self.search(*a), todo))
+                list(pool.map(one, todo))
         return len(todo)
 
     def link(self, question: str, language: str) -> dict:
@@ -604,7 +638,7 @@ def run_batch(ens: SparqlEnsemble, rows: list[dict], out: Union[str, Path], work
             rec.update(d.model_dump(mode="json", exclude={"result", "policy"}))
             rec["policy"] = {"decided_min_votes": d.policy.decided_min_votes,
                              "review_min_votes": d.policy.review_min_votes}
-        except WikidataError:
+        except WikidataUserAgentError:
             raise  # misconfigured User-Agent: every other row would fail the same way
         except Exception as exc:  # noqa: BLE001 - recorded, retried on the next run
             rec["error"] = f"{type(exc).__name__}: {exc}"[:300]
@@ -619,7 +653,7 @@ def run_batch(ens: SparqlEnsemble, rows: list[dict], out: Union[str, Path], work
     pool = ThreadPoolExecutor(max_workers=max(1, workers))
     try:
         for f in [pool.submit(work, r) for r in todo]:
-            f.result()  # re-raises WikidataError
+            f.result()  # re-raises WikidataUserAgentError
     finally:
         pool.shutdown(cancel_futures=True)
     return dict(counts)

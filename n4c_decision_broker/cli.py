@@ -274,14 +274,19 @@ def cmd_link_cache(args: argparse.Namespace) -> int:
     started, ran = time.time(), 0
     try:
         for i in range(0, len(rows), 50):
-            ran += linker.prefetch([(r["question"], r["language"]) for r in rows[i:i + 50]])
+            ran += linker.prefetch([(r["question"], r["language"]) for r in rows[i:i + 50]], strict=False)
             print(f"  {min(i + 50, len(rows))}/{len(rows)} examples  {ran} searches  "
-                  f"{time.time() - started:.0f}s", file=sys.stderr, flush=True)
+                  f"{len(linker.failures)} failed  {linker.throttled} throttled (429)  "
+                  f"interval {linker.interval:.2f}s  {time.time() - started:.0f}s", file=sys.stderr, flush=True)
     finally:
         linker.close()
-    print(json.dumps({"examples": len(rows), "searches": ran, "cached": len(linker.cache),
-                      "cache": str(args.link_cache)}))
-    return 0
+    for f in linker.failures[:10]:
+        print(f"  failed: {f}", file=sys.stderr)
+    print(json.dumps({"examples": len(rows), "searches": ran, "failed": len(linker.failures),
+                      "throttled": linker.throttled, "cached": len(linker.cache), "cache": str(args.link_cache)}))
+    # failed searches are only missing from the cache (searched live later): fail the job only if
+    # most of them failed, which means Wikidata is unreachable or blocking us
+    return 1 if ran and len(linker.failures) > ran / 2 else 0
 
 
 def cmd_calibrate_sparql(args: argparse.Namespace) -> int:
@@ -433,7 +438,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_lc.add_argument("--examples", type=Path, action="append", required=True,
                       help="normalized dataset JSONL (repeatable); only Wikidata sources are linked")
     p_lc.add_argument("--link-cache", type=Path, required=True)
-    p_lc.add_argument("--link-concurrency", type=int, default=3)
+    p_lc.add_argument("--link-concurrency", type=int, default=1,
+                      help="parallel searches (default 1: bulk traffic is better serial for Wikidata)")
     p_lc.add_argument("--user-agent", default=None, help="contact info for Wikidata (default: N4C_EVAL_USER_AGENT)")
     p_lc.add_argument("--exclude", type=Path, action="append",
                       help="JSONL whose ids are not linked (e.g. the questions to answer, for honest latency)")

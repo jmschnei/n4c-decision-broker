@@ -9,7 +9,8 @@
 # few-shot example, EXCEPT the held-out questions the broker will answer: in production questions
 # are new, so their own searches must not be cached or the measured latency would be too low.
 # Submitted by `slurm/submit_broker.sh --warm-links` before broker.sbatch (same RESULTS dir).
-# ~1600 examples x ~17 searches, at most 5 requests/s: roughly an hour the first time; resumable.
+# ~1400 examples x ~17 searches (fewer: shared spans), serial, at most 5 requests/s: one to two
+# hours the first time; resumable (re-submit: cached searches are skipped).
 # 64 GB although the job itself needs little: with --container-image, enroot unpacks the whole
 # image inside the job's memory limit (in RAM on some nodes): 4 and 16 GB got it OOM-killed.
 # Override with SBATCH_MEM_PER_NODE=... if your CPU partition caps memory lower.
@@ -43,5 +44,5 @@ CACHE="$RESULTS/wikidata_search_cache.jsonl"
 [ -f "$CACHE" ] || { [ -f "$DATA_NORM/wikidata_search_cache.jsonl" ] && cp "$DATA_NORM/wikidata_search_cache.jsonl" "$CACHE"; } || true
 "$PY" -m n4c_decision_broker.cli link-cache \
   --examples "$DATA_NORM/qald10.jsonl" --examples "$DATA_NORM/qald9plus.jsonl" --exclude "$HELDOUT" \
-  --link-cache "$CACHE" --link-concurrency "${N4C_LINK_CONCURRENCY:-3}" --user-agent "$N4C_EVAL_USER_AGENT"
+  --link-cache "$CACHE" --link-concurrency "${N4C_WARM_CONCURRENCY:-1}" --user-agent "$N4C_EVAL_USER_AGENT"
 echo "== cache ready: $CACHE ($(wc -l < "$CACHE") searches)"

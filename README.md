@@ -261,6 +261,8 @@ calibrated policy holds:
     3). Request starts stay ≥ 0.2 s apart, so it never sends more than 5 requests per second.
     `1` restores the serial behaviour.
   - `n4c-decision-broker link-cache` pre-fills the search cache for the whole few-shot pool.
+    It runs serially by default, because it is bulk traffic. A search that keeps failing is
+    skipped and searched live later. A 429 doubles the spacing between requests, up to 2 s.
     Only the question then has to be linked: estimated 3–4 s instead of 16 s. This has not
     been measured on the cluster yet. Here qwen3.8 is the slowest model, but only by a
   few seconds. Its 50–100 s in the eval-linked/eval-schema runs, with one model per GPU, are
